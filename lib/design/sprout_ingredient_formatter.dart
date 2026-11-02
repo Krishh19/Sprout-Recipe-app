@@ -12,9 +12,18 @@ class SproutIngredientFormatter {
 
     // 2. Normalize awkward fractions
     text = text
-        .replaceAll(RegExp(r'\b1-1\s*/\s*2\b|\b1\s+1\s*/\s*2\b|\b1-1/2\b'), '1½')
-        .replaceAll(RegExp(r'\b2-1\s*/\s*2\b|\b2\s+1\s*/\s*2\b|\b2-1/2\b'), '2½')
-        .replaceAll(RegExp(r'\b3-1\s*/\s*2\b|\b3\s+1\s*/\s*2\b|\b3-1/2\b'), '3½')
+        .replaceAll(
+          RegExp(r'\b1-1\s*/\s*2\b|\b1\s+1\s*/\s*2\b|\b1-1/2\b'),
+          '1½',
+        )
+        .replaceAll(
+          RegExp(r'\b2-1\s*/\s*2\b|\b2\s+1\s*/\s*2\b|\b2-1/2\b'),
+          '2½',
+        )
+        .replaceAll(
+          RegExp(r'\b3-1\s*/\s*2\b|\b3\s+1\s*/\s*2\b|\b3-1/2\b'),
+          '3½',
+        )
         .replaceAll(RegExp(r'\b1\s*/\s*2\b|\b1/2\b'), '½')
         .replaceAll(RegExp(r'\b1\s*/\s*4\b|\b1/4\b'), '¼')
         .replaceAll(RegExp(r'\b3\s*/\s*4\b|\b3/4\b'), '¾')
@@ -24,21 +33,51 @@ class SproutIngredientFormatter {
 
     // 3. Clean common abbreviation spacing
     text = text
-        .replaceAll(RegExp(r'\btablespoon\b|\btablespoons\b', caseSensitive: false), 'tbsp')
-        .replaceAll(RegExp(r'\bteaspoon\b|\bteaspoons\b', caseSensitive: false), 'tsp');
+        .replaceAll(
+          RegExp(r'\btablespoon\b|\btablespoons\b', caseSensitive: false),
+          'tbsp',
+        )
+        .replaceAll(
+          RegExp(r'\bteaspoon\b|\bteaspoons\b', caseSensitive: false),
+          'tsp',
+        );
 
     // 4. Clean trailing notes like " - cooked", " - washed", " - finely chopped"
     text = text
-        .replaceAll(RegExp(r'\s*-\s*finely\s+chopped\b', caseSensitive: false), ' (chopped)')
-        .replaceAll(RegExp(r'\s*-\s*cooked\b', caseSensitive: false), ' (cooked)')
-        .replaceAll(RegExp(r'\s*-\s*chopped\b', caseSensitive: false), ' (chopped)')
-        .replaceAll(RegExp(r'\s*-\s*washed\b', caseSensitive: false), ' (washed)')
-        .replaceAll(RegExp(r'(?<!\(|\w)chopped(?!(\)|\w))', caseSensitive: false), '(chopped)')
-        .replaceAll(RegExp(r'(?<!\(|\w)washed(?!(\)|\w))', caseSensitive: false), '(washed)')
+        .replaceAll(
+          RegExp(r'\s*-\s*finely\s+chopped\b', caseSensitive: false),
+          ' (chopped)',
+        )
+        .replaceAll(
+          RegExp(r'\s*-\s*cooked\b', caseSensitive: false),
+          ' (cooked)',
+        )
+        .replaceAll(
+          RegExp(r'\s*-\s*chopped\b', caseSensitive: false),
+          ' (chopped)',
+        )
+        .replaceAll(
+          RegExp(r'\s*-\s*washed\b', caseSensitive: false),
+          ' (washed)',
+        )
+        .replaceAll(
+          RegExp(r'(?<!\(|\w)chopped(?!(\)|\w))', caseSensitive: false),
+          '(chopped)',
+        )
+        .replaceAll(
+          RegExp(r'(?<!\(|\w)washed(?!(\)|\w))', caseSensitive: false),
+          '(washed)',
+        )
         .replaceAll(RegExp(r'\s*-\s*slit\b', caseSensitive: false), ' (slit)')
         .replaceAll(RegExp(r'\s*-\s*diced\b', caseSensitive: false), ' (diced)')
-        .replaceAll(RegExp(r'\s*-\s*smashed\b', caseSensitive: false), ' (smashed)')
-        .replaceAll(RegExp(r'\s*-\s*to taste\b', caseSensitive: false), ' to taste');
+        .replaceAll(
+          RegExp(r'\s*-\s*smashed\b', caseSensitive: false),
+          ' (smashed)',
+        )
+        .replaceAll(
+          RegExp(r'\s*-\s*to taste\b', caseSensitive: false),
+          ' to taste',
+        );
 
     // 5. Replace stray dashes that separate combined items
     text = text.replaceAll(RegExp(r'\s+-\s+'), ', ');
@@ -343,22 +382,31 @@ class SproutIngredientFormatter {
     text = text.replaceAll(RegExp(r'''^[\["'\(]+|[\]"'\)]+$'''), '').trim();
 
     // 2. Strip preparation methods
-    text = text.replaceAll(RegExp(
-      r'\b(finely chopped|chopped|washed|cooked|peeled|diced|slit|smashed|grated|minced|sliced|crushed|boiled|shredded|to taste|for frying|warm|cold|hot|room temperature)\b',
-      caseSensitive: false,
-    ), '');
+    text = text.replaceAll(
+      RegExp(
+        r'\b(finely chopped|chopped|washed|cooked|peeled|diced|slit|smashed|grated|minced|sliced|crushed|boiled|shredded|to taste|for frying|warm|cold|hot|room temperature)\b',
+        caseSensitive: false,
+      ),
+      '',
+    );
 
     // 3. Remove quantities, fractions, and units
-    text = text.replaceAll(RegExp(
-      r'^\s*(\d+[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛]|\d+\s*/\s*\d+|\d+\s*-\s*\d+)\s*(cups?|tbsp|tablespoons?|tsp|teaspoons?|gms?|g|kg|ml|l|litres?|bunch|bunches|pinch|pinches|cloves?|pieces?|small|medium|large)?\b',
-      caseSensitive: false,
-    ), '');
+    text = text.replaceAll(
+      RegExp(
+        r'^\s*(\d+\s*/\s*\d+|\d+\s*-\s*\d+|\d+[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])\s*(cups?|tbsp|tablespoons?|tsp|teaspoons?|grams?|gms?|g|kg|ml|l|litres?|bunch|bunches|pinch|pinches|cloves?|pieces?|blocks?|small|medium|large)?\b',
+        caseSensitive: false,
+      ),
+      '',
+    );
 
     // Also remove secondary quantities like "1 small bunch", "2 inch"
-    text = text.replaceAll(RegExp(
-      r'\b(a small bunch|small bunch|1 bunch|\d+\s*inch|\d+\s*cm)\b',
-      caseSensitive: false,
-    ), '');
+    text = text.replaceAll(
+      RegExp(
+        r'\b(a small bunch|small bunch|1 bunch|\d+\s*inch|\d+\s*cm)\b',
+        caseSensitive: false,
+      ),
+      '',
+    );
 
     // 4. Remove leading/trailing commas, dashes, parenthesis remnants
     text = text.replaceAll(RegExp(r'[\(\)\[\],\-–—]'), ' ').trim();
@@ -367,7 +415,9 @@ class SproutIngredientFormatter {
     final lower = text.toLowerCase();
 
     // 5. Canonical Indian & Culinary Alias Mapping
-    if (lower.contains('dhania') || lower.contains('coriander') || lower.contains('cilantro')) {
+    if (lower.contains('dhania') ||
+        lower.contains('coriander') ||
+        lower.contains('cilantro')) {
       return 'Coriander';
     }
     if (lower.contains('hari mirch') ||
@@ -377,10 +427,14 @@ class SproutIngredientFormatter {
         lower.contains('green chillies')) {
       return 'Green Chillies';
     }
-    if (lower.contains('lal mirch') || lower.contains('red chilli powder') || lower.contains('red chili powder')) {
+    if (lower.contains('lal mirch') ||
+        lower.contains('red chilli powder') ||
+        lower.contains('red chili powder')) {
       return 'Red Chilli Powder';
     }
-    if (lower.contains('cumin seed') || lower.contains('jeera') || lower == 'cumin') {
+    if (lower.contains('cumin seed') ||
+        lower.contains('jeera') ||
+        lower == 'cumin') {
       return 'Cumin Seeds';
     }
     if (lower.contains('turmeric') || lower.contains('haldi')) {
@@ -395,13 +449,19 @@ class SproutIngredientFormatter {
     if (lower.contains('adrak') || lower.contains('ginger')) {
       return 'Ginger';
     }
-    if (lower.contains('lehsun') || lower.contains('lahsun') || lower.contains('garlic')) {
+    if (lower.contains('lehsun') ||
+        lower.contains('lahsun') ||
+        lower.contains('garlic')) {
       return 'Garlic';
     }
-    if (lower.contains('pyaz') || lower.contains('kanda') || lower.contains('onion')) {
+    if (lower.contains('pyaz') ||
+        lower.contains('kanda') ||
+        lower.contains('onion')) {
       return 'Onion';
     }
-    if (lower.contains('aloo') || lower.contains('batata') || lower.contains('potato')) {
+    if (lower.contains('aloo') ||
+        lower.contains('batata') ||
+        lower.contains('potato')) {
       return 'Potato';
     }
     if (lower.contains('tamatar') || lower.contains('tomato')) {
@@ -422,7 +482,9 @@ class SproutIngredientFormatter {
     if (lower.contains('pudina') || lower.contains('mint')) {
       return 'Mint Leaves';
     }
-    if (lower.contains('mustard seed') || lower.contains('rai') || lower.contains('sarson')) {
+    if (lower.contains('mustard seed') ||
+        lower.contains('rai') ||
+        lower.contains('sarson')) {
       return 'Mustard Seeds';
     }
     if (lower.contains('asafoetida') || lower.contains('hing')) {
@@ -452,7 +514,9 @@ class SproutIngredientFormatter {
     if (lower.contains('butter') || lower.contains('makhan')) {
       return 'Butter';
     }
-    if (lower.contains('curd') || lower.contains('yogurt') || lower.contains('dahi')) {
+    if (lower.contains('curd') ||
+        lower.contains('yogurt') ||
+        lower.contains('dahi')) {
       return 'Curd / Yogurt';
     }
     if (lower.contains('milk')) {
@@ -479,7 +543,9 @@ class SproutIngredientFormatter {
     if (lower.contains('besan') || lower.contains('gram flour')) {
       return 'Gram Flour (Besan)';
     }
-    if (lower.contains('sooji') || lower.contains('rava') || lower.contains('semolina')) {
+    if (lower.contains('sooji') ||
+        lower.contains('rava') ||
+        lower.contains('semolina')) {
       return 'Semolina (Sooji)';
     }
     if (lower.contains('poha')) {
@@ -506,7 +572,7 @@ class SproutIngredientFormatter {
     String quantityDisplay = '';
 
     final numMatch = RegExp(
-      r'(\d+[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛]|\d+\s*/\s*\d+)\s*(cups?|tbsp|tsp|tablespoons?|teaspoons?|gms?|g|kg|ml|l|litres?|bunches?|bunch|pinches?|pinch|cloves?|pieces?)?',
+      r'(\d+\s*/\s*\d+|\d+[½¼¾⅓⅔⅛]?|[½¼¾⅓⅔⅛])\s*(cups?|tbsp|tsp|tablespoons?|teaspoons?|grams?|gms?|g|kg|ml|l|litres?|bunches?|bunch|pinches?|pinch|cloves?|pieces?|blocks?)?',
       caseSensitive: false,
     ).firstMatch(normalized);
 
@@ -517,11 +583,15 @@ class SproutIngredientFormatter {
       if (rawUnit != null && rawUnit.isNotEmpty) {
         if (rawUnit.startsWith('cup')) {
           unit = 'cup';
-        } else if (rawUnit.startsWith('tbsp') || rawUnit.startsWith('tablespoon')) {
+        } else if (rawUnit.startsWith('tbsp') ||
+            rawUnit.startsWith('tablespoon')) {
           unit = 'tbsp';
-        } else if (rawUnit.startsWith('tsp') || rawUnit.startsWith('teaspoon')) {
+        } else if (rawUnit.startsWith('tsp') ||
+            rawUnit.startsWith('teaspoon')) {
           unit = 'tsp';
-        } else if (rawUnit == 'g' || rawUnit.startsWith('gm')) {
+        } else if (rawUnit == 'g' ||
+            rawUnit.startsWith('gm') ||
+            rawUnit.startsWith('gram')) {
           unit = 'g';
         } else if (rawUnit == 'kg') {
           unit = 'kg';
@@ -540,14 +610,18 @@ class SproutIngredientFormatter {
 
       quantityDisplay = amountStr;
       if (unit != null) {
-        quantityDisplay += (numericAmount != null && numericAmount > 1 && unit == 'cup')
+        quantityDisplay +=
+            (numericAmount != null && numericAmount > 1 && unit == 'cup')
             ? ' cups'
             : ' $unit';
       }
     }
 
     // Secondary detail note (e.g. "1 small bunch", "a pinch")
-    final bunchMatch = RegExp(r'\b(a small bunch|small bunch|1 bunch)\b', caseSensitive: false).firstMatch(normalized);
+    final bunchMatch = RegExp(
+      r'\b(a small bunch|small bunch|1 bunch)\b',
+      caseSensitive: false,
+    ).firstMatch(normalized);
     if (bunchMatch != null) {
       final bunchNote = '1 small bunch';
       if (quantityDisplay.isNotEmpty && !quantityDisplay.contains('bunch')) {
