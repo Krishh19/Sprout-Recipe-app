@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../design/colors.dart';
 import '../../design/components/sprout_empty_state.dart';
@@ -1304,6 +1305,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         onFavoriteToggle: () {
                           ref.read(savedRecipesProvider.notifier).toggleFavorite(recipe);
                         },
+                      )
+                      .animate(key: ValueKey('explore_recipe_${recipe.id}'))
+                      .fadeIn(
+                        duration: const Duration(milliseconds: 280),
+                        delay: Duration(milliseconds: (index % 8) * 35),
+                        curve: Curves.easeOut,
+                      )
+                      .slideY(
+                        begin: 0.05,
+                        end: 0,
+                        duration: const Duration(milliseconds: 280),
+                        delay: Duration(milliseconds: (index % 8) * 35),
+                        curve: Curves.easeOutCubic,
                       );
                     },
                     childCount: _results.length,

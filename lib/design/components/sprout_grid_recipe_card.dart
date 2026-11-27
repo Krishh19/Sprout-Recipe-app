@@ -7,6 +7,7 @@ import '../../repositories/nutrition_service.dart';
 import '../colors.dart';
 import '../sprout_haptics.dart';
 import '../typography.dart';
+import 'sprout_bouncy_tap.dart';
 import 'sprout_diet_badge.dart';
 import 'sprout_recipe_image.dart';
 
@@ -69,13 +70,6 @@ class _SproutGridRecipeCardState extends State<SproutGridRecipeCard>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
-    final isVeg = widget.recipe.diet.toLowerCase() == 'veg' ||
-        widget.recipe.diet.toLowerCase() == 'vegetarian';
-    final isEgg = widget.recipe.diet.toLowerCase() == 'egg';
-    final dotColor = isVeg
-        ? const Color(0xFF2E7D32)
-        : (isEgg ? const Color(0xFFE65100) : const Color(0xFFE53935));
-
     final nutrition = NutritionService.calculateHeuristicNutrition(widget.recipe);
 
     final badgeText = nutrition.calories > 0
@@ -107,64 +101,72 @@ class _SproutGridRecipeCardState extends State<SproutGridRecipeCard>
             // 1:1 Aspect Ratio Image Container with Overlays
             AspectRatio(
               aspectRatio: 1.0,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Base Rounded Image
-                  Hero(
-                    tag: '${widget.heroTagPrefix}_${widget.recipe.id}',
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: SproutRecipeImage(
-                        imageUrl: widget.recipe.imageUrl,
-                        cuisine: widget.recipe.cuisine,
-                        title: widget.recipe.title,
-                        fit: BoxFit.cover,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF23362A) : const Color(0xFFFBE4D2),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Base Rounded Image
+                    Hero(
+                      tag: '${widget.heroTagPrefix}_${widget.recipe.id}',
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: SproutRecipeImage(
+                          imageUrl: widget.recipe.imageUrl,
+                          cuisine: widget.recipe.cuisine,
+                          title: widget.recipe.title,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                     ),
-                  ),
 
-                  // Top-Right Frosted Glass Favorite Button
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: GestureDetector(
-                      onTap: _handleFavorite,
-                      behavior: HitTestBehavior.opaque,
-                      child: Semantics(
-                        button: true,
-                        toggled: widget.recipe.isSaved,
-                        label: widget.recipe.isSaved
-                            ? 'Remove ${widget.recipe.title} from favorites'
-                            : 'Save ${widget.recipe.title} to favorites',
-                        child: ScaleTransition(
-                          scale: _heartScale,
-                          child: ClipOval(
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white.withValues(alpha: 0.82),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.10),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 2),
+                    // Top-Right Frosted Glass Bookmark/Favorite Button
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: GestureDetector(
+                        onTap: _handleFavorite,
+                        behavior: HitTestBehavior.opaque,
+                        child: Semantics(
+                          button: true,
+                          toggled: widget.recipe.isSaved,
+                          label: widget.recipe.isSaved
+                              ? 'Remove ${widget.recipe.title} from favorites'
+                              : 'Save ${widget.recipe.title} to favorites',
+                          child: ScaleTransition(
+                            scale: _heartScale,
+                            child: ClipOval(
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                                child: Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: isDark
+                                        ? Colors.black.withValues(alpha: 0.55)
+                                        : Colors.white.withValues(alpha: 0.88),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.08),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Center(
+                                    child: Icon(
+                                      widget.recipe.isSaved
+                                          ? Icons.bookmark_rounded
+                                          : Icons.bookmark_border_rounded,
+                                      size: 17,
+                                      color: widget.recipe.isSaved
+                                          ? SproutColors.forestGreen
+                                          : (isDark ? SproutColors.nightPrimaryInk : const Color(0xFF24352A)),
                                     ),
-                                  ],
-                                ),
-                                child: Center(
-                                  child: Icon(
-                                    widget.recipe.isSaved
-                                        ? Icons.favorite_rounded
-                                        : Icons.favorite_border_rounded,
-                                    size: 17,
-                                    color: widget.recipe.isSaved
-                                        ? SproutColors.tomato
-                                        : const Color(0xFF24352A),
                                   ),
                                 ),
                               ),
@@ -173,46 +175,46 @@ class _SproutGridRecipeCardState extends State<SproutGridRecipeCard>
                         ),
                       ),
                     ),
-                  ),
 
-                  // Bottom-Left Dark Frosted Glass Badge (Calorie / Time)
-                  Positioned(
-                    bottom: 8,
-                    left: 8,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.58),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                nutrition.calories > 0 ? '🔥' : '⏱',
-                                style: const TextStyle(fontSize: 10),
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                badgeText,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: -0.2,
+                    // Bottom-Left Dark Frosted Glass Badge (Calorie / Time)
+                    Positioned(
+                      bottom: 8,
+                      left: 8,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3.5),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  nutrition.calories > 0 ? '🔥' : '⏱',
+                                  style: const TextStyle(fontSize: 10),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 3.5),
+                                Text(
+                                  badgeText,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
 
@@ -260,31 +262,22 @@ class _SproutGridRecipeCardState extends State<SproutGridRecipeCard>
 
             const SizedBox(height: 5),
 
-            // Dietary & Macro Row: dot + protein/carbs/fat
+            // Dietary & Macro Row: 3 color-coded dots (P • C • F) as seen in Explore Reference
             Row(
               children: [
-                Container(
-                  width: 5.5,
-                  height: 5.5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: dotColor,
-                  ),
+                _MacroDot(
+                  dotColor: const Color(0xFF43A047),
+                  label: '${nutrition.proteinG}g P',
                 ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(
-                    '${nutrition.proteinG}g P • ${nutrition.carbsG}g C • ${nutrition.fatG}g F',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: SproutTypography.caption(
-                      color: isDark ? SproutColors.nightSecondaryInk : SproutColors.textSecondary,
-                    ).copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.1,
-                    ),
-                  ),
+                const SizedBox(width: 6),
+                _MacroDot(
+                  dotColor: const Color(0xFF1E88E5),
+                  label: '${nutrition.carbsG}g C',
+                ),
+                const SizedBox(width: 6),
+                _MacroDot(
+                  dotColor: const Color(0xFFE65100),
+                  label: '${nutrition.fatG}g F',
                 ),
               ],
             ),
@@ -315,14 +308,49 @@ class _SproutGridRecipeCardState extends State<SproutGridRecipeCard>
       container: true,
       button: widget.onTap != null,
       label: 'Recipe: ${widget.recipe.title}, ${widget.recipe.cuisine}',
-      child: GestureDetector(
+      child: SproutBouncyTap(
         onTap: () {
           SproutHaptics.light();
           widget.onTap?.call();
         },
-        behavior: HitTestBehavior.opaque,
         child: cardContent(null),
       ),
+    );
+  }
+}
+
+class _MacroDot extends StatelessWidget {
+  final Color dotColor;
+  final String label;
+
+  const _MacroDot({required this.dotColor, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 5.0,
+          height: 5.0,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: dotColor,
+          ),
+        ),
+        const SizedBox(width: 3.5),
+        Text(
+          label,
+          style: SproutTypography.caption(
+            color: isDark ? SproutColors.nightSecondaryInk : SproutColors.textSecondary,
+          ).copyWith(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
+          ),
+        ),
+      ],
     );
   }
 }
