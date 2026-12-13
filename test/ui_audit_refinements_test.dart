@@ -26,6 +26,11 @@ void main() {
       expect(parts.subtitle, 'Street Style Potato Patties');
     });
 
+    test('keeps hyphens within recipe names', () {
+      const title = 'High-Protein Sprouted Moong Salad';
+      expect(RecipeTitleCleaner.clean(title).displayTitle, title);
+    });
+
     test('handles standard recipe titles cleanly', () {
       const raw = 'Paneer Butter Masala Recipe';
       final parts = RecipeTitleCleaner.clean(raw);

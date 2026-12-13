@@ -1,4 +1,7 @@
-import 'package:google_fonts/google_fonts.dart';
+import '../../design/components/sprout_illustration.dart';
+import '../../design/sprout_assets.dart';
+import '../../design/motion.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,13 +23,15 @@ import '../shopping/shopping_list_screen.dart';
 import 'widgets/recipe_picker_sheet.dart';
 
 class MealPlannerScreen extends ConsumerStatefulWidget {
-  const MealPlannerScreen({super.key});
+  final DateTime? initialDate;
+  const MealPlannerScreen({super.key, this.initialDate});
 
   @override
   ConsumerState<MealPlannerScreen> createState() => _MealPlannerScreenState();
 }
 
 class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
+  late DateTime _week;
   late int _selectedDay; // 1 = Monday, 7 = Sunday
 
   static const List<String> _dayNames = [
@@ -82,15 +87,16 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedDay = DateTime.now().weekday; // 1-7
+    final date = widget.initialDate ?? DateTime.now();
+    _week = MealPlanItem.weekStart(date);
+    _selectedDay = date.weekday; // 1-7
   }
 
-  DateTime _getDateForDay(int dayOfWeek) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final currentWeekday = today.weekday; // 1-7
-    final diff = dayOfWeek - currentWeekday;
-    return today.add(Duration(days: diff));
+  DateTime _getDateForDay(int dayOfWeek) =>
+      DateTime(_week.year, _week.month, _week.day + dayOfWeek - 1);
+
+  void _changeWeek(int delta) {
+    setState(() => _week = _getDateForDay(1 + delta * 7));
   }
 
   String _getMonthRangeLabel() {
@@ -105,19 +111,79 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
 
   Future<void> _exportToGrocery({bool wholeWeek = false}) async {
     HapticFeedback.mediumImpact();
-    final count = await ref
-        .read(mealPlanProvider.notifier)
-        .exportToShoppingList(forDay: wholeWeek ? null : _selectedDay);
-
+    final plan = ref.read(mealPlanProvider.notifier);
+    final day = wholeWeek ? null : _selectedDay;
+    final missing = await plan.groceryIngredients(forDay: day, week: _week);
+    final all = await plan.groceryIngredients(
+      forDay: day,
+      week: _week,
+      includeOwned: true,
+    );
+    if (!mounted) return;
+    var includeOwned = false;
+    final confirmed = await showDialog<List<String>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setPreview) {
+          final list = includeOwned ? all : missing;
+          return AlertDialog(
+            title: const Text('Grocery preview'),
+            content: SizedBox(
+              width: 360,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (list.isEmpty)
+                      Text(
+                        all.isEmpty
+                            ? 'Add meals to this plan to make a grocery list.'
+                            : 'Your pantry already covers these meals.',
+                      ),
+                    for (final item in list)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(item),
+                      ),
+                    if (all.length > missing.length)
+                      CheckboxListTile(
+                        value: includeOwned,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Include items already in pantry'),
+                        onChanged: (value) =>
+                            setPreview(() => includeOwned = value ?? false),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: list.isEmpty
+                    ? null
+                    : () => Navigator.of(context).pop(list),
+                child: const Text('Add to list'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || confirmed == null) return;
+    await ref
+        .read(shoppingListProvider.notifier)
+        .addItems(confirmed, recipeTitle: 'Meal plan');
+    final count = confirmed.length;
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: SproutColors.primaryInk,
-        content: Text(
-          count > 0
-              ? 'Added $count missing ingredients to your Grocery List! 🛒'
-              : 'All ingredients are already in your pantry or grocery list! ✨',
-        ),
+        content: Text('Added $count ingredients to your grocery list.'),
         action: SnackBarAction(
           label: 'View List',
           textColor: SproutColors.sproutGreen,
@@ -144,6 +210,8 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
           .read(mealPlanProvider.notifier)
           .addOrUpdateMeal(
             dayOfWeek: _selectedDay,
+            plannedDate: _getDateForDay(_selectedDay),
+            servings: picked.servings,
             mealType: type,
             recipe: picked,
           );
@@ -152,7 +220,9 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final mealPlan = ref.watch(mealPlanProvider).value ?? [];
+    final mealPlan = (ref.watch(mealPlanProvider).value ?? [])
+        .where((item) => MealPlanItem.weekStart(item.date) == _week)
+        .toList();
     final dayMeals = mealPlan
         .where((m) => m.dayOfWeek == _selectedDay)
         .toList();
@@ -167,35 +237,18 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Row(
                 children: [
-                  SproutBouncyTap(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: SproutColors.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: SproutColors.sage.withValues(alpha: 0.3),
-                        ),
+                  const BackButton(),
+                  const Expanded(
+                    child: Text(
+                      'Meal Planner',
+                      style: TextStyle(
+                        fontFamily: 'Fraunces',
+                        fontWeight: FontWeight.w800,
+                        fontSize: 23,
                       ),
-                      child: const Icon(Icons.arrow_back_rounded, size: 20),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Meal Planner', style: SproutTypography.h3()),
-                        Text(
-                          'Plan your week & auto-generate groceries',
-                          style: SproutTypography.caption(
-                            color: SproutColors.secondaryInk,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  const SproutIllustration(SproutAssets.mascotIdle, size: 54),
                   PopupMenuButton<String>(
                     icon: Container(
                       padding: const EdgeInsets.all(8),
@@ -219,7 +272,9 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
                           ref.read(mealPlanProvider.notifier).removeMeal(m.id);
                         }
                       } else if (val == 'clear_week') {
-                        ref.read(mealPlanProvider.notifier).clearWeek();
+                        ref
+                            .read(mealPlanProvider.notifier)
+                            .clearWeek(week: _week);
                       }
                     },
                     itemBuilder: (ctx) => [
@@ -275,19 +330,37 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    _getMonthRangeLabel(),
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                      color: SproutColors.secondaryInk,
+                  IconButton(
+                    tooltip: 'Previous week',
+                    onPressed: () => _changeWeek(-1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Flexible(
+                    child: AnimatedSwitcher(
+                      duration: SproutMotion.scaled(
+                        context,
+                        SproutMotion.medium,
+                      ),
+                      child: Text(
+                        _getMonthRangeLabel(),
+                        key: ValueKey(_week),
+                        style: SproutTypography.bodyBold(),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Next week',
+                    onPressed: () => _changeWeek(1),
+                    icon: const Icon(Icons.chevron_right),
                   ),
                   SproutBouncyTap(
                     onTap: () {
                       HapticFeedback.selectionClick();
-                      setState(() => _selectedDay = DateTime.now().weekday);
+                      setState(() {
+                        _week = MealPlanItem.weekStart(DateTime.now());
+                        _selectedDay = DateTime.now().weekday;
+                      });
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -295,12 +368,20 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: _selectedDay == DateTime.now().weekday
+                        color:
+                            DateUtils.isSameDay(
+                              _getDateForDay(_selectedDay),
+                              DateTime.now(),
+                            )
                             ? SproutColors.forestGreen.withValues(alpha: 0.12)
                             : SproutColors.surface,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: _selectedDay == DateTime.now().weekday
+                          color:
+                              DateUtils.isSameDay(
+                                _getDateForDay(_selectedDay),
+                                DateTime.now(),
+                              )
                               ? SproutColors.forestGreen
                               : SproutColors.sage.withValues(alpha: 0.3),
                           width: 1.0,
@@ -320,7 +401,8 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
                           const SizedBox(width: 5),
                           Text(
                             'Today',
-                            style: GoogleFonts.inter(
+                            style: TextStyle(
+                              fontFamily: 'Karla',
                               color: SproutColors.forestGreen,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -334,147 +416,149 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
               ),
             ),
 
-            // Compact Week Day Selector Strip
-            Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: 7,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                children: List.generate(7, (index) {
                   final dayIndex = index + 1; // 1-7
                   final isSelected = dayIndex == _selectedDay;
-                  final isToday = dayIndex == DateTime.now().weekday;
+                  final isToday = DateUtils.isSameDay(
+                    _getDateForDay(dayIndex),
+                    DateTime.now(),
+                  );
                   final date = _getDateForDay(dayIndex);
                   final hasMeals = mealPlan.any((m) => m.dayOfWeek == dayIndex);
 
-                  return Semantics(
-                    button: true,
-                    selected: isSelected,
-                    label:
-                        '${_dayNames[dayIndex - 1]}, ${date.day} ${_monthNames[date.month - 1]}'
-                        '${isToday ? ", Today" : ""}'
-                        '${hasMeals ? ", Has planned meals" : ""}',
-                    child: SproutBouncyTap(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _selectedDay = dayIndex);
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 48,
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? SproutColors.forestGreen
-                              : (isToday
-                                    ? SproutColors.forestGreen.withValues(
-                                        alpha: 0.08,
-                                      )
-                                    : SproutColors.surface),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: isSelected
-                                ? SproutColors.forestGreen
-                                : (isToday
-                                      ? SproutColors.forestGreen.withValues(
-                                          alpha: 0.5,
-                                        )
-                                      : SproutColors.sage.withValues(
-                                          alpha: 0.28,
-                                        )),
-                            width: isSelected ? 1.6 : (isToday ? 1.4 : 1.0),
-                          ),
-                          boxShadow: isSelected
-                              ? [
-                                  BoxShadow(
-                                    color: SproutColors.forestGreen.withValues(
-                                      alpha: 0.25,
-                                    ),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            // Weekday label ABOVE date (e.g. MON, TUE)
-                            Text(
-                              _shortDays[index].toUpperCase(),
-                              style: GoogleFonts.inter(
-                                color: isSelected
-                                    ? Colors.white.withValues(alpha: 0.9)
-                                    : (isToday
-                                          ? SproutColors.forestGreen
-                                          : SproutColors.secondaryInk),
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                              ),
+                  return Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Semantics(
+                        button: true,
+                        selected: isSelected,
+                        label:
+                            '${_dayNames[dayIndex - 1]}, ${date.day} ${_monthNames[date.month - 1]}'
+                            '${isToday ? ", Today" : ""}'
+                            '${hasMeals ? ", Has planned meals" : ""}',
+                        child: SproutBouncyTap(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedDay = dayIndex);
+                          },
+                          child: AnimatedContainer(
+                            duration: SproutMotion.scaled(
+                              context,
+                              SproutMotion.medium,
                             ),
-                            const SizedBox(height: 2),
-                            // Date number
-                            Text(
-                              '${date.day}',
-                              style: GoogleFonts.inter(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? SproutColors.forestGreen
+                                  : (isToday
+                                        ? SproutColors.forestGreen.withValues(
+                                            alpha: 0.08,
+                                          )
+                                        : SproutColors.surface),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
                                 color: isSelected
-                                    ? Colors.white
+                                    ? SproutColors.forestGreen
                                     : (isToday
-                                          ? SproutColors.forestGreen
-                                          : SproutColors.primaryInk),
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
+                                          ? SproutColors.forestGreen.withValues(
+                                              alpha: 0.5,
+                                            )
+                                          : SproutColors.sage.withValues(
+                                              alpha: 0.28,
+                                            )),
+                                width: isSelected ? 1.6 : (isToday ? 1.4 : 1.0),
                               ),
+                              boxShadow: isSelected
+                                  ? [
+                                      BoxShadow(
+                                        color: SproutColors.forestGreen
+                                            .withValues(alpha: 0.25),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ]
+                                  : null,
                             ),
-                            const SizedBox(height: 2),
-                            // Dot indicators for Today & Planned Meals
-                            Row(
+                            child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                if (isToday)
-                                  Container(
-                                    width: 4,
-                                    height: 4,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    _shortDays[index].toUpperCase(),
+                                    style: SproutTypography.caption(
                                       color: isSelected
                                           ? Colors.white
-                                          : SproutColors.forestGreen,
-                                    ),
+                                          : SproutColors.secondaryInk,
+                                      fontWeight: FontWeight.w700,
+                                    ).copyWith(fontSize: 10),
                                   ),
-                                if (hasMeals)
-                                  Container(
-                                    width: 4,
-                                    height: 4,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: isSelected
-                                          ? Colors.white
-                                          : (isToday
-                                                ? SproutColors.forestGreen
-                                                : SproutColors.sproutGreen),
-                                    ),
+                                ),
+                                const SizedBox(height: 4),
+                                // Date number
+                                Text(
+                                  '${date.day}',
+                                  style: TextStyle(
+                                    fontFamily: 'Karla',
+                                    color: isSelected
+                                        ? Colors.white
+                                        : (isToday
+                                              ? SproutColors.forestGreen
+                                              : SproutColors.primaryInk),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
                                   ),
-                                if (!isToday && !hasMeals)
-                                  const SizedBox(height: 4),
+                                ),
+                                const SizedBox(height: 2),
+                                // Dot indicators for Today & Planned Meals
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    if (isToday)
+                                      Container(
+                                        width: 4,
+                                        height: 4,
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : SproutColors.forestGreen,
+                                        ),
+                                      ),
+                                    if (hasMeals)
+                                      Container(
+                                        width: 4,
+                                        height: 4,
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : (isToday
+                                                    ? SproutColors.forestGreen
+                                                    : SproutColors.sproutGreen),
+                                        ),
+                                      ),
+                                    if (!isToday && !hasMeals)
+                                      const SizedBox(height: 4),
+                                  ],
+                                ),
                               ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
                   );
-                },
+                }),
               ),
             ),
 
@@ -484,9 +568,17 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '${_dayNames[_selectedDay - 1]} Menu 🗓️',
-                    style: SproutTypography.h3(),
+                  Flexible(
+                    child: Text(
+                      '${_dayNames[_selectedDay - 1]} Menu 🗓️',
+                      style: SproutTypography.h3().copyWith(
+                        fontFamilyFallback: const [
+                          'Segoe UI Emoji',
+                          'Noto Color Emoji',
+                          'Apple Color Emoji',
+                        ],
+                      ),
+                    ),
                   ),
                   if (dayMeals.isNotEmpty)
                     SproutBouncyTap(
@@ -550,66 +642,126 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
     );
   }
 
-  Widget _buildMealSlot(MealType type, List<MealPlanItem> dayMeals) {
-    final match = dayMeals.cast<MealPlanItem?>().firstWhere(
-      (m) => m?.mealType == type,
-      orElse: () => null,
+  Future<void> _editMealServings(MealPlanItem item) async {
+    var servings = (item.servings ?? item.recipe.servings).clamp(1, 24);
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Planned servings'),
+            content: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Fewer servings',
+                  onPressed: servings > 1
+                      ? () => setDialogState(() => servings--)
+                      : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                Text(servings.toString()),
+                IconButton(
+                  tooltip: 'More servings',
+                  onPressed: servings < 24
+                      ? () => setDialogState(() => servings++)
+                      : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(servings),
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
     );
+    if (selected == null || !mounted) return;
+    await ref
+        .read(mealPlanProvider.notifier)
+        .addOrUpdateMeal(
+          dayOfWeek: item.dayOfWeek,
+          mealType: item.mealType,
+          recipe: item.recipe,
+          plannedDate: item.date,
+          servings: selected,
+          note: item.note,
+        );
+  }
 
+  Widget _buildMealSlot(MealType type, List<MealPlanItem> dayMeals) {
+    final meals = dayMeals.where((m) => m.mealType == type);
+    final (tint, icon) = switch (type) {
+      MealType.breakfast => (SproutTint.mango, Icons.wb_twilight_rounded),
+      MealType.lunch => (SproutTint.mint, Icons.ramen_dining_rounded),
+      MealType.snack => (SproutTint.peach, Icons.bakery_dining_rounded),
+      MealType.dinner => (SproutTint.lilac, Icons.nights_stay_rounded),
+    };
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: SproutColors.surface,
-        borderRadius: SproutRadii.card,
-        border: Border.all(color: SproutColors.sage.withValues(alpha: 0.25)),
-        boxShadow: [
-          BoxShadow(
-            color: SproutColors.primaryInk.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: SproutColors.sage.withValues(alpha: .24)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Slot Header
           Row(
             children: [
-              Text(type.emoji, style: const TextStyle(fontSize: 16)),
-              const SizedBox(width: 8),
-              Text(
-                type.label,
-                style: SproutTypography.bodyBold().copyWith(fontSize: 15),
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: tint.of(context),
+                child: Icon(icon, color: SproutColors.primaryInk, size: 22),
               ),
-              const Spacer(),
-              if (match != null)
-                IconButton(
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: SproutColors.secondaryInk,
-                  ),
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    ref.read(mealPlanProvider.notifier).removeMeal(match.id);
-                  },
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(type.label, style: SproutTypography.bodyBold()),
+              ),
+              IconButton.filledTonal(
+                tooltip: meals.isEmpty
+                    ? 'Add ${type.label}'
+                    : 'Add another recipe',
+                onPressed: () => _pickAndAssignMeal(type),
+                style: IconButton.styleFrom(
+                  backgroundColor: tint.of(context),
+                  foregroundColor: SproutColors.primaryInk,
                 ),
+                icon: const Icon(Icons.add_rounded),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-
-          // Meal Content
-          if (match != null)
-            _buildPlannedRecipeCard(match.recipe)
-          else
-            _buildEmptySlotCard(type),
+          if (meals.isNotEmpty) const SizedBox(height: 10),
+          for (final meal in meals) ...[
+            _buildPlannedRecipeCard(meal.recipe, servings: meal.servings),
+            TextButton.icon(
+              icon: const Icon(Icons.people_outline),
+              label: Text('${meal.servings ?? meal.recipe.servings} servings'),
+              onPressed: () => _editMealServings(meal),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () =>
+                    ref.read(mealPlanProvider.notifier).removeMeal(meal.id),
+                child: const Text('Remove'),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildPlannedRecipeCard(Recipe recipe) {
+  Widget _buildPlannedRecipeCard(Recipe recipe, {int? servings}) {
     return SproutBouncyTap(
       onTap: () {
         Navigator.of(context).push(
@@ -692,44 +844,11 @@ class _MealPlannerScreenState extends ConsumerState<MealPlannerScreen> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => CookingScreen(recipe: recipe),
+                    builder: (_) =>
+                        CookingScreen(recipe: recipe, servings: servings),
                   ),
                 );
               },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmptySlotCard(MealType type) {
-    return SproutBouncyTap(
-      onTap: () => _pickAndAssignMeal(type),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-        decoration: BoxDecoration(
-          color: SproutColors.canvas.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: SproutColors.sage.withValues(alpha: 0.35),
-            style: BorderStyle.solid,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.add_circle_outline_rounded,
-              color: SproutColors.sproutGreen,
-              size: 18,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'Add ${type.label}',
-              style: SproutTypography.body(color: SproutColors.sproutGreen)
-                  .copyWith(fontWeight: FontWeight.w600, fontSize: 13),
             ),
           ],
         ),

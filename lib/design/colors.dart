@@ -18,19 +18,19 @@ class SproutColors {
   // ---------------------------------------------------------------------------
   // Canonical Brand Palette (Prompt Specification)
   // ---------------------------------------------------------------------------
-  static const Color warmPaper = Color(0xFFF6F3EA);
-  static const Color softIvory = Color(0xFFFFFCF5);
-  static const Color forestGreen = Color(0xFF203F2D);
-  static const Color botanicalGreen = Color(0xFF557C4F);
-  static const Color sage = Color(0xFFA7B79C);
-  static const Color paleSage = Color(0xFFE5EBDD);
-  static const Color terracotta = Color(0xFFAC6243);
-  static const Color carrot = Color(0xFFD98A45);
-  static const Color butter = Color(0xFFE9C56A);
+  static const Color warmPaper = Color(0xFFFFF9ED);
+  static const Color softIvory = Color(0xFFFFFEF8);
+  static const Color forestGreen = Color(0xFF124B37);
+  static const Color botanicalGreen = Color(0xFF337553);
+  static const Color sage = Color(0xFFB8DCC5);
+  static const Color paleSage = Color(0xFFDBF1DB);
+  static const Color terracotta = Color(0xFFA34629);
+  static const Color carrot = Color(0xFFFA9F4E);
+  static const Color butter = Color(0xFFFFD264);
   static const Color mutedBlue = Color(0xFF668DA8);
   static const Color textPrimary = Color(0xFF24352A);
-  static const Color textSecondary = Color(0xFF647064);
-  static const Color subtleBorder = Color(0xFFE4E0D5);
+  static const Color textSecondary = Color(0xFF53665D);
+  static const Color subtleBorder = Color(0xFFE9E5D9);
 
   // ---------------------------------------------------------------------------
   // Base Neutrals & Surfaces (Light Mode)
@@ -40,27 +40,23 @@ class SproutColors {
   static const Color lightElevatedSurface = Color(0xFFFFFFFF);
   static const Color lightPrimaryInk = Color(0xFF13362B);
   static const Color lightSecondaryInk = textSecondary;
-  static const Color lightMuted = Color(0xFF889688);
+  static const Color lightMuted = Color(0xFF657365);
 
   // Background Gradient tokens (Light Mode: Warm paper with subtle natural lighting)
-  static const Color lightSkyTop = sage;
-  static const Color lightSkyMid = Color(0xFFF3EEE3);
-  static const Color lightSkySoft = Color(0xFFF6F3EA);
-  static const Color lightSkyBase = Color(0xFFF9F7F1);
+  static const Color lightSkyTop = Color(0xFFFFF2CF);
+  static const Color lightSkyMid = Color(0xFFFFF9ED);
+  static const Color lightSkySoft = Color(0xFFFFF9ED);
+  static const Color lightSkyBase = Color(0xFFFFFDF5);
 
   static const LinearGradient lightSkyBackgroundGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     stops: [0.0, 0.30, 0.70, 1.0],
-    colors: [
-      lightSkyTop,
-      lightSkyMid,
-      lightSkySoft,
-      lightSkyBase,
-    ],
+    colors: [lightSkyTop, lightSkyMid, lightSkySoft, lightSkyBase],
   );
 
-  static const LinearGradient paperBackgroundGradient = lightSkyBackgroundGradient;
+  static const LinearGradient paperBackgroundGradient =
+      lightSkyBackgroundGradient;
 
   // Brand greens
   static const Color sproutGreen = Color(0xFF214B38);
@@ -72,8 +68,8 @@ class SproutColors {
 
   // Gold / Warm Ochre Gradient tokens (for luxury warm botanical accents)
   static const Color metallicGoldLight = Color(0xFFFFEEBA);
-  static const Color metallicGoldBase = Color(0xFFE9C56A);
-  static const Color metallicGoldDeep = Color(0xFFD98A45);
+  static const Color metallicGoldBase = Color(0xFFFFD264);
+  static const Color metallicGoldDeep = Color(0xFFFA9F4E);
   static const Color metallicGoldSheen = Color(0xFFFDE89C);
   static const Color metallicGoldBronze = Color(0xFFB57732);
 
@@ -85,7 +81,13 @@ class SproutColors {
     metallicGoldBronze,
   ];
 
-  static const List<double> metallicGoldGradientStops = [0.0, 0.25, 0.55, 0.8, 1.0];
+  static const List<double> metallicGoldGradientStops = [
+    0.0,
+    0.25,
+    0.55,
+    0.8,
+    1.0,
+  ];
 
   static LinearGradient get goldGradient => const LinearGradient(
     colors: metallicGoldGradientColors,
@@ -100,8 +102,8 @@ class SproutColors {
   static const Color error = Color(0xFFB84A3B);
 
   // Glass tokens (light mode: frosted ivory glass with subtle border)
-  static const Color lightGlassBackground = Color(0xD9FFFCF5);
-  static const Color lightGlassBorder = Color(0x66E4E0D5);
+  static const Color lightGlassBackground = Color(0xD9FFFEF8);
+  static const Color lightGlassBorder = Color(0x66E9E5D9);
 
   // ---------------------------------------------------------------------------
   // Night & Deep Forest tokens (Dark Mode counterpart)
@@ -111,7 +113,7 @@ class SproutColors {
   static const Color nightElevatedSurface = Color(0xFF1A2B32);
   static const Color nightPrimaryInk = Color(0xFFF0FDF8);
   static const Color nightSecondaryInk = Color(0xFF9CB1A1);
-  static const Color nightMuted = Color(0xFF6B8071);
+  static const Color nightMuted = Color(0xFF91A698);
   static const Color nightAccent = Color(0xFF4ADE80);
   static const Color nightGlassBackground = Color(0xCC182B20);
   static const Color nightGlassBorder = Color(0x3355C47A);
@@ -126,12 +128,7 @@ class SproutColors {
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     stops: [0.0, 0.25, 0.65, 1.0],
-    colors: [
-      nightSkyTop,
-      nightSkyMid,
-      nightSkySoft,
-      nightSkyBase,
-    ],
+    colors: [nightSkyTop, nightSkyMid, nightSkySoft, nightSkyBase],
   );
 
   // ---------------------------------------------------------------------------
@@ -139,13 +136,17 @@ class SproutColors {
   // ---------------------------------------------------------------------------
   static Color get canvas => isDarkMode ? nightCanvas : lightCanvas;
   static Color get surface => isDarkMode ? nightSurface : lightSurface;
-  static Color get elevatedSurface => isDarkMode ? nightElevatedSurface : lightElevatedSurface;
+  static Color get elevatedSurface =>
+      isDarkMode ? nightElevatedSurface : lightElevatedSurface;
   static Color get primaryInk => isDarkMode ? nightPrimaryInk : lightPrimaryInk;
-  static Color get secondaryInk => isDarkMode ? nightSecondaryInk : lightSecondaryInk;
+  static Color get secondaryInk =>
+      isDarkMode ? nightSecondaryInk : lightSecondaryInk;
   static Color get muted => isDarkMode ? nightMuted : lightMuted;
   static Color get border => isDarkMode ? Color(0xFF284031) : subtleBorder;
-  static Color get glassBackground => isDarkMode ? nightGlassBackground : lightGlassBackground;
-  static Color get glassBorder => isDarkMode ? nightGlassBorder : lightGlassBorder;
+  static Color get glassBackground =>
+      isDarkMode ? nightGlassBackground : lightGlassBackground;
+  static Color get glassBorder =>
+      isDarkMode ? nightGlassBorder : lightGlassBorder;
   static Color get accent => isDarkMode ? nightAccent : sproutGreen;
 
   // Active theme background gradient

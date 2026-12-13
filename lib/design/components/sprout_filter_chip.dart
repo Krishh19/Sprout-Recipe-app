@@ -1,4 +1,7 @@
+import '../motion.dart';
+
 import 'package:flutter/material.dart';
+
 import '../colors.dart';
 import '../radii.dart';
 import '../sprout_haptics.dart';
@@ -20,7 +23,9 @@ class SproutFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
+        SproutColors.isDarkMode;
 
     final bg = isSelected
         ? (isDark ? const Color(0xFF244834) : SproutColors.forestGreen)
@@ -35,32 +40,13 @@ class SproutFilterChip extends StatelessWidget {
         : (isDark ? const Color(0xFF284031) : SproutColors.subtleBorder);
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
+      duration: SproutMotion.scaled(context, SproutMotion.fast),
       curve: Curves.easeInOut,
       margin: const EdgeInsets.only(right: 8.0),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: SproutRadii.borderPill,
-        border: Border.all(
-          color: borderColor,
-          width: 1.0,
-        ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: (isDark ? SproutColors.nightAccent : SproutColors.forestGreen)
-                      .withValues(alpha: isDark ? 0.30 : 0.22),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
+        border: Border.all(color: borderColor, width: 1.0),
       ),
       child: Material(
         color: Colors.transparent,
@@ -71,7 +57,10 @@ class SproutFilterChip extends StatelessWidget {
             onSelected();
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14.0,
+              vertical: 8.0,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

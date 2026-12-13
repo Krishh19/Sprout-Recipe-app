@@ -1,7 +1,9 @@
+import '../../design/components/sprout_illustration.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+
 import '../../design/colors.dart';
 import '../../design/components/sprout_blur_header.dart';
 import '../../design/components/sprout_bouncy_tap.dart';
@@ -11,6 +13,7 @@ import '../../design/components/sprout_recipe_row.dart';
 import '../../design/components/sprout_scaffold.dart';
 import '../../design/components/sprout_shimmer.dart';
 import '../../design/radii.dart';
+import '../../design/spacing.dart';
 import '../../design/sprout_assets.dart';
 import '../../design/typography.dart';
 import '../../providers/app_providers.dart';
@@ -98,10 +101,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
             onPressed: () {
               final name = nameController.text.trim();
               if (name.isNotEmpty) {
-                ref.read(collectionsProvider.notifier).addCollection(
-                      name,
-                      descController.text.trim(),
-                    );
+                ref
+                    .read(collectionsProvider.notifier)
+                    .addCollection(name, descController.text.trim());
                 Navigator.of(ctx).pop();
               }
             },
@@ -116,7 +118,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
+        SproutColors.isDarkMode;
     final savedAsync = ref.watch(savedRecipesProvider);
     final collectionsAsync = ref.watch(collectionsProvider);
 
@@ -133,76 +137,78 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
             right: true,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Saved Recipes',
-                    style: GoogleFonts.fraunces(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add_circle_outline_rounded, size: 24),
-                    color: isDark ? SproutColors.nightAccent : SproutColors.forestGreen,
-                    tooltip: 'New Collection',
-                    onPressed: _showCreateCollectionDialog,
-                  ),
-                ],
+              child: SproutPageTitle(
+                title: 'Saved Recipes',
+                asset: SproutAssets.mascotSuccess,
+                subtitle:
+                    '${savedAsync.value?.length ?? 0} saved · ${collectionsAsync.value?.length ?? 0} collections',
+                tint: SproutTint.lilac,
+                action: IconButton.filled(
+                  tooltip: 'New Collection',
+                  onPressed: _showCreateCollectionDialog,
+                  icon: const Icon(Icons.add_rounded),
+                ),
               ),
             ),
           ),
-
-            // Tab Bar
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 20.0),
-              padding: const EdgeInsets.all(3),
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: isDark ? SproutColors.nightElevatedSurface : SproutColors.softIvory,
-                borderRadius: BorderRadius.circular(15),
-                border: Border.all(
-                  color: isDark ? const Color(0xFF284031) : SproutColors.subtleBorder,
-                  width: 1.0,
-                ),
-              ),
-              child: TabBar(
-                controller: _tabController,
-                splashFactory: NoSplash.splashFactory,
-                overlayColor: WidgetStateProperty.all(Colors.transparent),
-                indicatorSize: TabBarIndicatorSize.tab,
-                indicator: BoxDecoration(
-                  color: isDark ? const Color(0xFF244834) : SproutColors.forestGreen,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (isDark ? SproutColors.nightAccent : SproutColors.forestGreen)
-                          .withValues(alpha: isDark ? 0.28 : 0.20),
-                      blurRadius: 6,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                labelColor: Colors.white,
-                unselectedLabelColor: isDark ? SproutColors.nightSecondaryInk : SproutColors.textSecondary,
-                labelStyle: SproutTypography.smallBold(),
-                dividerColor: Colors.transparent,
-                tabs: const [
-                  Tab(height: 38, text: 'Favorites'),
-                  Tab(height: 38, text: 'Collections'),
-                ],
+          // Tab Bar
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20.0),
+            padding: const EdgeInsets.all(3),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: isDark
+                  ? SproutColors.nightElevatedSurface
+                  : SproutColors.softIvory,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF284031)
+                    : SproutColors.subtleBorder,
+                width: 1.0,
               ),
             ),
-            const SizedBox(height: 16),
+            child: TabBar(
+              controller: _tabController,
+              splashFactory: NoSplash.splashFactory,
+              overlayColor: WidgetStateProperty.all(Colors.transparent),
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF244834)
+                    : SproutColors.forestGreen,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color:
+                        (isDark
+                                ? SproutColors.nightAccent
+                                : SproutColors.forestGreen)
+                            .withValues(alpha: isDark ? 0.28 : 0.20),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+              labelColor: Colors.white,
+              unselectedLabelColor: isDark
+                  ? SproutColors.nightSecondaryInk
+                  : SproutColors.textSecondary,
+              labelStyle: SproutTypography.smallBold(),
+              dividerColor: Colors.transparent,
+              tabs: const [
+                Tab(height: 38, text: 'Favorites'),
+                Tab(height: 38, text: 'Collections'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
 
-            // Tab View Body with progressive scroll blur & shadow
-            Expanded(
-              child: SproutScrollShadowWrapper(
-                child: TabBarView(
-                  controller: _tabController,
+          // Tab View Body with progressive scroll blur & shadow
+          Expanded(
+            child: SproutScrollShadowWrapper(
+              child: TabBarView(
+                controller: _tabController,
                 children: [
                   // Favorites Tab
                   savedAsync.when(
@@ -211,12 +217,19 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                             imageAsset: SproutAssets.emptyFavourite,
                             title: 'No saved recipes yet',
                             subtitle:
-                                'Tap the heart icon on any recipe to save it to your cookbook.',
+                                'Tap the bookmark on a recipe to keep it here.',
                             actionLabel: 'Explore Recipes',
                             onAction: widget.onExploreTap,
                           )
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              0,
+                              20,
+                              SproutSpacing.navClearance +
+                                  MediaQuery.paddingOf(context).bottom +
+                                  24,
+                            ),
                             itemCount: recipes.length,
                             itemBuilder: (context, index) {
                               final recipe = recipes[index];
@@ -225,7 +238,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                                 direction: DismissDirection.endToStart,
                                 background: Container(
                                   alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                  ),
                                   margin: const EdgeInsets.only(bottom: 12),
                                   decoration: BoxDecoration(
                                     color: SproutColors.tomato,
@@ -243,7 +258,7 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                                       ),
                                       const SizedBox(width: 8),
                                       const Icon(
-                                        Icons.favorite_border_rounded,
+                                        Icons.bookmark_remove_outlined,
                                         color: Colors.white,
                                         size: 22,
                                       ),
@@ -256,7 +271,8 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                                   ref
                                       .read(savedRecipesProvider.notifier)
                                       .toggleFavorite(removedRecipe);
-                                  ScaffoldMessenger.of(context).clearSnackBars();
+                                  ScaffoldMessenger.of(context)
+                                      .clearSnackBars();
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
@@ -267,7 +283,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                                         textColor: SproutColors.sproutGreen,
                                         onPressed: () {
                                           ref
-                                              .read(savedRecipesProvider.notifier)
+                                              .read(
+                                                savedRecipesProvider.notifier,
+                                              )
                                               .toggleFavorite(removedRecipe);
                                         },
                                       ),
@@ -298,9 +316,15 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                             },
                           ),
                     loading: () => ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        0,
+                        20,
+                        MediaQuery.viewPaddingOf(context).bottom + 152,
+                      ),
                       itemCount: 5,
-                      itemBuilder: (context, index) => const SproutRecipeRowSkeleton(),
+                      itemBuilder: (context, index) =>
+                          const SproutRecipeRowSkeleton(),
                     ),
                     error: (e, _) => Center(child: Text('Error: $e')),
                   ),
@@ -311,13 +335,17 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                         ? SproutEmptyState(
                             imageAsset: SproutAssets.emptyCollections,
                             title: 'No collections yet',
-                            subtitle:
-                                'Create themed collections to organize your recipes.',
+                            subtitle: 'Create themed collections to organize your recipes.',
                             actionLabel: 'Create Collection',
                             onAction: _showCreateCollectionDialog,
                           )
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              0,
+                              20,
+                              MediaQuery.viewPaddingOf(context).bottom + 152,
+                            ),
                             itemCount: colls.length,
                             itemBuilder: (context, index) {
                               final coll = colls[index];
@@ -352,7 +380,9 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                                         decoration: BoxDecoration(
                                           color: SproutColors.sproutGreen
                                               .withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                         ),
                                         child: const Icon(
                                           Icons.bookmark_rounded,
@@ -371,12 +401,15 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                                               style: SproutTypography.h3()
                                                   .copyWith(fontSize: 17),
                                             ),
-                                            if (coll.description.isNotEmpty) ...[
+                                            if (coll
+                                                .description
+                                                .isNotEmpty) ...[
                                               const SizedBox(height: 2),
                                               Text(
                                                 coll.description,
                                                 style: SproutTypography.small(
-                                                  color: SproutColors.secondaryInk,
+                                                  color:
+                                                      SproutColors.secondaryInk,
                                                 ),
                                               ),
                                             ],
@@ -394,9 +427,15 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                             },
                           ),
                     loading: () => ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        0,
+                        20,
+                        MediaQuery.viewPaddingOf(context).bottom + 152,
+                      ),
                       itemCount: 4,
-                      itemBuilder: (context, index) => const SproutRecipeRowSkeleton(),
+                      itemBuilder: (context, index) =>
+                          const SproutRecipeRowSkeleton(),
                     ),
                     error: (e, _) => Center(child: Text('Error: $e')),
                   ),

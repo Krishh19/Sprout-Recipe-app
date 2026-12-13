@@ -1,3 +1,5 @@
+import '../motion.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -55,8 +57,10 @@ class _SproutBouncyTapState extends State<SproutBouncyTap> {
       onLongPress: widget.onLongPress,
       child: AnimatedScale(
         scale: _isPressed ? widget.scaleFactor : 1.0,
-        duration: widget.duration,
-        curve: Curves.easeOutCubic,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : (_isPressed ? widget.duration : SproutMotion.settle),
+        curve: _isPressed ? Curves.easeOutCubic : SproutMotion.bounce,
         child: widget.child,
       ),
     );

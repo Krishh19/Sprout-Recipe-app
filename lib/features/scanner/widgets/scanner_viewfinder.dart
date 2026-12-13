@@ -1,5 +1,7 @@
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+
 import '../../../design/colors.dart';
 import '../../../design/sprout_assets.dart';
 import '../../../design/typography.dart';
@@ -52,32 +54,34 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
     _pulseAnimation = Tween<double>(begin: 0.85, end: 1.15).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+  }
 
-    final isTestEnvironment =
-        WidgetsBinding.instance.runtimeType.toString().contains('Test');
-
-    if (widget.isAnalyzing && !isTestEnvironment) {
-      _laserController.repeat(reverse: true);
-      _pulseController.repeat(reverse: true);
-    }
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateMotion();
   }
 
   @override
   void didUpdateWidget(covariant ScannerViewfinder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final isTestEnvironment =
-        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (widget.isAnalyzing != oldWidget.isAnalyzing) _updateMotion();
+  }
 
-    if (widget.isAnalyzing && !oldWidget.isAnalyzing) {
-      if (!isTestEnvironment) {
-        _laserController.repeat(reverse: true);
-        _pulseController.repeat(reverse: true);
-      }
-    } else if (!widget.isAnalyzing && oldWidget.isAnalyzing) {
+  void _updateMotion() {
+    if (!TickerMode.valuesOf(context).enabled ||
+        MediaQuery.disableAnimationsOf(context)) {
       _laserController.stop();
-      _laserController.reset();
+      _laserController.value = widget.isAnalyzing ? .5 : 1;
       _pulseController.stop();
+      return;
+    }
+    if (widget.isAnalyzing) {
+      _laserController.repeat(reverse: true);
+      _pulseController.repeat(reverse: true);
+    } else {
       _pulseController.reset();
+      _laserController.forward(from: 0);
     }
   }
 
@@ -90,11 +94,13 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
+        SproutColors.isDarkMode;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20.0),
-      height: 236,
+      height: 232,
       decoration: BoxDecoration(
         color: isDark ? SproutColors.nightSurface : SproutColors.surface,
         borderRadius: BorderRadius.circular(24),
@@ -165,22 +171,22 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
                   colors: [
                     Colors.black.withValues(alpha: 0.16),
                     Colors.transparent,
-                    Colors.black.withValues(alpha: widget.isAnalyzing ? 0.38 : 0.44),
+                    Colors.black.withValues(
+                      alpha: widget.isAnalyzing ? 0.38 : 0.44,
+                    ),
                   ],
                   stops: const [0.0, 0.45, 1.0],
                 ),
               ),
             ),
 
-            // 3. Analyzing-Only: Glowing Green Grid Overlay
-            if (widget.isAnalyzing)
-              CustomPaint(
-                painter: _GridOverlayPainter(),
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: _FocusSweep(_laserAnimation, widget.isAnalyzing),
               ),
-
-            // 4. Unified Symmetrical Scanner Corner Brackets
-            const SproutScannerOverlay(
-              isAnalyzing: true,
+            ), // 4. Unified Symmetrical Scanner Corner Brackets
+            SproutScannerOverlay(
+              isAnalyzing: widget.isAnalyzing,
               margin: 18.0,
               armLength: 28.0,
               cornerRadius: 14.0,
@@ -189,23 +195,15 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
 
             // 5. Analyzing State: Animated Laser Beam & Status Pill
             if (widget.isAnalyzing) ...[
-              AnimatedBuilder(
-                animation: _laserAnimation,
-                builder: (context, child) {
-                  return CustomPaint(
-                    painter: _LaserBeamPainter(
-                      progress: _laserAnimation.value,
-                    ),
-                  );
-                },
-              ),
-
               // Scanning Status Pill Badge (Top Left)
               Positioned(
                 top: 14,
                 left: 14,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xE6133118),
                     borderRadius: BorderRadius.circular(20),
@@ -265,7 +263,10 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
                 right: 20,
                 child: Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.58),
                       borderRadius: BorderRadius.circular(20),
@@ -307,74 +308,69 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
   }
 }
 
-/// CustomPainter that renders a translucent neon green grid across the viewfinder
-class _GridOverlayPainter extends CustomPainter {
+class _FocusSweep extends CustomPainter {
+  final Animation<double> phase;
+  final bool analyzing;
+  _FocusSweep(this.phase, this.analyzing) : super(repaint: phase);
   @override
   void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = const Color(0xFF69F0AE).withValues(alpha: 0.16)
-      ..strokeWidth = 1.0;
-
-    const spacing = 24.0;
-
-    // Vertical grid lines
-    for (double x = spacing; x < size.width; x += spacing) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-
-    // Horizontal grid lines
-    for (double y = spacing; y < size.height; y += spacing) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// CustomPainter that renders an animated horizontal laser beam travelling vertically
-class _LaserBeamPainter extends CustomPainter {
-  final double progress;
-
-  _LaserBeamPainter({required this.progress});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final y = 16.0 + progress * (size.height - 32.0);
-
-    // Glowing diffused gradient band
-    final glowPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          const Color(0xFF69F0AE).withValues(alpha: 0.0),
-          const Color(0xFF69F0AE).withValues(alpha: 0.25),
-          const Color(0xFF69F0AE).withValues(alpha: 0.0),
-        ],
-      ).createShader(Rect.fromLTRB(0, y - 20, size.width, y + 20));
-
-    canvas.drawRect(
-      Rect.fromLTRB(0, y - 20, size.width, y + 20),
-      glowPaint,
+    final bounds = (Offset.zero & size).deflate(18);
+    final frame = RRect.fromRectAndRadius(bounds, const Radius.circular(14));
+    canvas.drawDRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(18)),
+      frame,
+      Paint()..color = Colors.black26,
     );
-
-    // Core laser line with bright glow
-    final beamPaint = Paint()
-      ..color = const Color(0xFF69F0AE)
-      ..strokeWidth = 2.8
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
-
-    canvas.drawLine(Offset(8, y), Offset(size.width - 8, y), beamPaint);
-
-    final whiteCorePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.85)
-      ..strokeWidth = 1.2;
-
-    canvas.drawLine(Offset(12, y), Offset(size.width - 12, y), whiteCorePaint);
+    canvas.clipRRect(frame);
+    final center = bounds.center;
+    final paint = Paint()
+      ..color = Colors.white70
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      center - const Offset(6, 0),
+      center + const Offset(6, 0),
+      paint,
+    );
+    canvas.drawLine(
+      center - const Offset(0, 6),
+      center + const Offset(0, 6),
+      paint,
+    );
+    final v = phase.value;
+    final opacity = analyzing ? 1.0 : (4 * v * (1 - v)).clamp(0.0, 1.0);
+    final y = bounds.top + v * bounds.height;
+    final trail = Rect.fromLTRB(bounds.left, y - 55, bounds.right, y + 8);
+    const mint = Color(0xff74ffbc);
+    canvas.drawRect(
+      trail,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.transparent,
+            mint.withValues(alpha: .45 * opacity),
+            Colors.transparent,
+          ],
+          stops: const [0, .87, 1],
+        ).createShader(trail),
+    );
+    canvas.drawLine(
+      Offset(bounds.left, y),
+      Offset(bounds.right, y),
+      paint..color = Colors.white.withValues(alpha: opacity),
+    );
+    for (final x in [bounds.left + 4, bounds.right - 4]) {
+      canvas.drawCircle(
+        Offset(x, y),
+        3,
+        Paint()..color = mint.withValues(alpha: opacity),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _LaserBeamPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+  bool shouldRepaint(_FocusSweep old) =>
+      old.phase != phase || old.analyzing != analyzing;
 }

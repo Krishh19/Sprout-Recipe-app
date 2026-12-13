@@ -31,7 +31,8 @@ class MealPlanRepository {
     final current = await fetchMealPlan();
     current.removeWhere((i) =>
         i.id == item.id ||
-        (i.dayOfWeek == item.dayOfWeek && i.mealType == item.mealType));
+        (i.date == item.date && i.mealType == item.mealType &&
+            (item.plannedDate == null || i.recipe.id == item.recipe.id)));
     current.add(item);
     return saveMealPlan(current);
   }
@@ -42,7 +43,10 @@ class MealPlanRepository {
     return saveMealPlan(current);
   }
 
-  Future<List<MealPlanItem>> clearWeek() async {
-    return saveMealPlan([]);
+  Future<List<MealPlanItem>> clearWeek({DateTime? week}) async {
+    if (week == null) return saveMealPlan([]);
+    final monday = MealPlanItem.weekStart(week);
+    final current = await fetchMealPlan();
+    return saveMealPlan(current.where((item) => MealPlanItem.weekStart(item.date) != monday).toList());
   }
 }

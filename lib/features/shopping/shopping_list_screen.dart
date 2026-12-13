@@ -1,6 +1,10 @@
+import '../../design/components/sprout_illustration.dart';
+import '../../design/motion.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../design/colors.dart';
 import '../../design/components/sprout_bouncy_tap.dart';
 import '../../design/components/sprout_empty_state.dart';
@@ -44,11 +48,22 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     final items = shoppingState.value ?? [];
     final unboughtItems = items.where((i) => !i.isBought).toList();
     final boughtItems = items.where((i) => i.isBought).toList();
+    final pantry = ref.watch(pantryProvider);
+    final known = (pantry.value ?? const <String>[])
+        .map((e) => e.toLowerCase())
+        .toSet();
+    final purchases = boughtItems
+        .map((item) => item.name.trim().toLowerCase())
+        .where((name) => name.isNotEmpty && !known.contains(name))
+        .toSet()
+        .toList();
 
     // Group unbought by aisle category
     final Map<String, List<ShoppingItem>> categorized = {};
     for (final item in unboughtItems) {
-      final cat = item.category ?? SproutIngredientFormatter.categorizeGrocery(item.name);
+      final cat =
+          item.category ??
+          SproutIngredientFormatter.categorizeGrocery(item.name);
       categorized.putIfAbsent(cat, () => []).add(item);
     }
 
@@ -60,7 +75,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           children: [
             // Top Bar
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16.0,
+                vertical: 10.0,
+              ),
               child: Row(
                 children: [
                   SproutBouncyTap(
@@ -85,7 +103,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         Text('Grocery List', style: SproutTypography.h3()),
                         Text(
                           '${unboughtItems.length} items to pick up',
-                          style: SproutTypography.caption(color: SproutColors.secondaryInk),
+                          style: SproutTypography.caption(
+                            color: SproutColors.secondaryInk,
+                          ),
                         ),
                       ],
                     ),
@@ -98,15 +118,33 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       },
                       child: Text(
                         'Clear Done',
-                        style: SproutTypography.smallBold(color: SproutColors.tomato),
+                        style: SproutTypography.smallBold(
+                          color: SproutColors.tomato,
+                        ),
                       ),
                     ),
                 ],
               ),
             ),
 
-            const Divider(height: 1, color: Color(0x1F8DA399)),
-
+            if (items.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(
+                    begin: 0,
+                    end: boughtItems.length / items.length,
+                  ),
+                  duration: SproutMotion.scaled(context, SproutMotion.medium),
+                  builder: (_, value, _) => LinearProgressIndicator(
+                    value: value,
+                    minHeight: 7,
+                    color: SproutColors.accent,
+                    backgroundColor: SproutColors.sage.withValues(alpha: .3),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
             // Body: Empty State or Categorized Items List
             Expanded(
               child: items.isEmpty
@@ -115,57 +153,57 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         imageAsset: SproutAssets.emptyShopping,
                         imageHeight: 130,
                         title: 'Grocery List Empty',
-                        subtitle: 'Tap "Add to Shopping List" on recipe cards to organize your grocery run.',
+                        subtitle: 'Type an item below or add missing ingredients from a recipe.',
                       ),
                     )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
                       children: [
-                        // If all unbought items are checked off but bought items exist
-                        if (unboughtItems.isEmpty && boughtItems.isNotEmpty) ...[
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 16),
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: SproutColors.sproutGreen.withValues(alpha: 0.1),
-                              borderRadius: SproutRadii.card,
-                              border: Border.all(
-                                color: SproutColors.sproutGreen.withValues(alpha: 0.25),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                const Text('🎉', style: TextStyle(fontSize: 24)),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'All groceries picked up!',
-                                        style: SproutTypography.bodyBold(color: SproutColors.primaryInk),
-                                      ),
-                                      Text(
-                                        'Your kitchen is ready to cook.',
-                                        style: SproutTypography.caption(color: SproutColors.secondaryInk),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                        if (boughtItems.isNotEmpty && pantry.hasValue) ...[
+                          SproutPageTitle(
+                            title: unboughtItems.isEmpty
+                                ? 'All picked up'
+                                : '${boughtItems.length} picked up',
+                            asset: SproutAssets.mascotSuccess,
+                            subtitle: purchases.isEmpty
+                                ? 'These items are already in your pantry.'
+                                : 'New for your pantry · ${purchases.join(', ')}',
                           ),
+                          if (purchases.isNotEmpty)
+                            TextButton.icon(
+                              icon: const Icon(Icons.kitchen_outlined),
+                              label: Text('Add ${purchases.length} to pantry'),
+                              onPressed: () async {
+                                try {
+                                  await ref
+                                      .read(pantryProvider.notifier)
+                                      .addItems(purchases);
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Could not save groceries. Try again.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                          const SizedBox(height: 14),
                         ],
-
                         // Categorized Unbought Items
                         for (final cat in categoryOrder)
                           if (categorized[cat]?.isNotEmpty == true) ...[
                             _buildCategoryHeader(cat, categorized[cat]!.length),
                             const SizedBox(height: 8),
-                            ...categorized[cat]!.map((item) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 8.0),
-                                  child: _buildItemRow(item),
-                                )),
+                            ...categorized[cat]!.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8.0),
+                                child: _buildItemRow(item),
+                              ),
+                            ),
                             const SizedBox(height: 12),
                           ],
 
@@ -180,12 +218,17 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                               });
                             },
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
                               decoration: BoxDecoration(
                                 color: SproutColors.surface,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: SproutColors.sage.withValues(alpha: 0.2),
+                                  color: SproutColors.sage.withValues(
+                                    alpha: 0.2,
+                                  ),
                                 ),
                               ),
                               child: Row(
@@ -198,7 +241,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                   const SizedBox(width: 10),
                                   Text(
                                     'Purchased (${boughtItems.length})',
-                                    style: SproutTypography.bodyBold(color: SproutColors.secondaryInk),
+                                    style: SproutTypography.bodyBold(
+                                      color: SproutColors.secondaryInk,
+                                    ),
                                   ),
                                   const Spacer(),
                                   Icon(
@@ -213,10 +258,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                           ),
                           if (_isPurchasedExpanded) ...[
                             const SizedBox(height: 8),
-                            ...boughtItems.map((item) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 8.0),
-                                  child: _buildItemRow(item),
-                                )),
+                            ...boughtItems.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8.0),
+                                child: _buildItemRow(item),
+                              ),
+                            ),
                           ],
                         ],
                       ],
@@ -243,8 +290,13 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       controller: _itemController,
                       decoration: InputDecoration(
                         hintText: 'Add ingredient or grocery item...',
-                        hintStyle: SproutTypography.body(color: SproutColors.muted),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        hintStyle: SproutTypography.body(
+                          color: SproutColors.muted,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         filled: true,
                         fillColor: SproutColors.canvas,
                         border: OutlineInputBorder(
@@ -264,7 +316,11 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         color: SproutColors.sproutGreen,
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: const Icon(Icons.add_rounded, color: Colors.white, size: 24),
+                      child: const Icon(
+                        Icons.add_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
                     ),
                   ),
                 ],
@@ -353,7 +409,11 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            const Icon(Icons.delete_outline_rounded, color: Colors.white, size: 22),
+            const Icon(
+              Icons.delete_outline_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
           ],
         ),
       ),
@@ -374,14 +434,18 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                 label: 'UNDO',
                 textColor: SproutColors.sproutGreen,
                 onPressed: () {
-                  ref.read(shoppingListProvider.notifier).addItem(
+                  ref
+                      .read(shoppingListProvider.notifier)
+                      .addItem(
                         deletedItem.name,
                         recipeTitle: deletedItem.recipeTitle,
                       );
                 },
               ),
               behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
           );
           return true;
@@ -418,15 +482,23 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                     width: 24,
                     height: 24,
                     decoration: BoxDecoration(
-                      color: item.isBought ? SproutColors.sproutGreen : Colors.transparent,
+                      color: item.isBought
+                          ? SproutColors.sproutGreen
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(7),
                       border: Border.all(
-                        color: item.isBought ? SproutColors.sproutGreen : SproutColors.muted,
+                        color: item.isBought
+                            ? SproutColors.sproutGreen
+                            : SproutColors.muted,
                         width: 1.8,
                       ),
                     ),
                     child: item.isBought
-                        ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          )
                         : null,
                   ),
                   const SizedBox(width: 14),
@@ -439,13 +511,18 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         // Primary Canonical Ingredient Name
                         Text(
                           item.name,
-                          style: SproutTypography.body(
-                            fontWeight: FontWeight.w700,
-                            color: item.isBought ? SproutColors.muted : SproutColors.primaryInk,
-                          ).copyWith(
-                            fontSize: 15,
-                            decoration: item.isBought ? TextDecoration.lineThrough : null,
-                          ),
+                          style:
+                              SproutTypography.body(
+                                fontWeight: FontWeight.w700,
+                                color: item.isBought
+                                    ? SproutColors.muted
+                                    : SproutColors.primaryInk,
+                              ).copyWith(
+                                fontSize: 15,
+                                decoration: item.isBought
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ),
                         ),
                         const SizedBox(height: 2),
 
@@ -454,26 +531,38 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                           spacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (item.displayQuantity != null && item.displayQuantity!.isNotEmpty)
+                            if (item.displayQuantity != null &&
+                                item.displayQuantity!.isNotEmpty)
                               Text(
                                 item.displayQuantity!,
                                 style: SproutTypography.caption(
-                                  color: item.isBought ? SproutColors.muted : SproutColors.secondaryInk,
+                                  color: item.isBought
+                                      ? SproutColors.muted
+                                      : SproutColors.secondaryInk,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             if (item.displayQuantity != null &&
                                 item.displayQuantity!.isNotEmpty &&
-                                ((item.recipeCount > 1) || (item.recipeTitle != null && item.recipeTitle!.isNotEmpty)))
+                                ((item.recipeCount > 1) ||
+                                    (item.recipeTitle != null &&
+                                        item.recipeTitle!.isNotEmpty)))
                               Text(
                                 '·',
-                                style: SproutTypography.caption(color: SproutColors.muted),
+                                style: SproutTypography.caption(
+                                  color: SproutColors.muted,
+                                ),
                               ),
                             if (item.recipeCount > 1)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: SproutColors.sproutGreen.withValues(alpha: 0.1),
+                                  color: SproutColors.sproutGreen.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
@@ -484,7 +573,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                   ).copyWith(fontSize: 11),
                                 ),
                               )
-                            else if (item.recipeTitle != null && item.recipeTitle!.isNotEmpty)
+                            else if (item.recipeTitle != null &&
+                                item.recipeTitle!.isNotEmpty)
                               Text(
                                 item.recipeTitle!,
                                 maxLines: 1,
@@ -502,10 +592,16 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
 
                   // Delete Icon
                   IconButton(
-                    icon: Icon(Icons.close_rounded, size: 18, color: SproutColors.muted),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: SproutColors.muted,
+                    ),
                     onPressed: () {
                       HapticFeedback.selectionClick();
-                      ref.read(shoppingListProvider.notifier).removeItem(item.id);
+                      ref
+                          .read(shoppingListProvider.notifier)
+                          .removeItem(item.id);
                     },
                   ),
                 ],
@@ -517,4 +613,3 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     );
   }
 }
-

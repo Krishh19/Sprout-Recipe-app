@@ -11,12 +11,18 @@ import 'core/tutorial/tutorial_manager.dart';
 import 'core/tutorial/tutorial_storage.dart';
 import 'design/colors.dart';
 import 'design/theme.dart';
+import 'design/motion.dart';
 import 'features/main_shell_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/startup/sprout_splash_screen.dart';
 import 'providers/app_providers.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Bound image texture memory to curb gralloc & RGBA GC churn on high-DPI displays
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 80 << 20; // 80 MB
+  PaintingBinding.instance.imageCache.maximumSize = 150;
 
   // Modern edge-to-edge system UI styling (Android 14/15/16 & iOS)
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -30,38 +36,67 @@ void main() async {
     ),
   );
 
-  // Run initial services concurrently for lightning-fast cold boot
-  final initResults = await Future.wait([
-    SupabaseService.initialize(),
-    SharedPreferences.getInstance(),
-    VariableBlur.precacheShaders().catchError((_) {}),
-  ]);
+  runApp(const _SproutBootstrap());
+}
 
-  // Non-blocking background anonymous authentication to prevent UI thread block
-  unawaited(SupabaseService.signInAnonymouslyIfNeeded());
+class _SproutBootstrap extends StatefulWidget {
+  const _SproutBootstrap();
 
-  final prefs = initResults[1] as SharedPreferences;
-  final hasCompletedOnboarding =
-      prefs.getBool('sprout_has_completed_onboarding') ?? false;
+  @override
+  State<_SproutBootstrap> createState() => _SproutBootstrapState();
+}
 
-  // Hydrate saved theme mode before first frame to prevent theme flicker
-  final savedTheme = prefs.getString(ThemeModeNotifier.keyThemeMode);
-  if (savedTheme == 'dark') {
-    SproutColors.setDarkMode(true);
-  } else if (savedTheme == 'light') {
-    SproutColors.setDarkMode(false);
-  } else {
-    final platformDark = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
-    SproutColors.setDarkMode(platformDark);
+class _SproutBootstrapState extends State<_SproutBootstrap> {
+  late Future<SharedPreferences> _startup = _load();
+
+  Future<SharedPreferences> _load() async {
+    final backend = SupabaseService.initialize();
+    final prefs = await SharedPreferences.getInstance();
+    await backend;
+    unawaited(SupabaseService.signInAnonymouslyIfNeeded());
+
+    final dark = switch (prefs.getString(ThemeModeNotifier.keyThemeMode)) {
+      'dark' => true,
+      'light' => false,
+      _ =>
+        WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+            Brightness.dark,
+    };
+    SproutColors.setDarkMode(dark);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(VariableBlur.precacheShaders().catchError((_) {}));
+    });
+    return prefs;
   }
 
-  final tutorialStorage = TutorialStorage(prefs);
-
-  runApp(
-    ProviderScope(
-      overrides: [tutorialStorageProvider.overrideWithValue(tutorialStorage)],
-      child: SproutApp(hasCompletedOnboarding: hasCompletedOnboarding),
-    ),
+  @override
+  Widget build(BuildContext context) => FutureBuilder<SharedPreferences>(
+    future: _startup,
+    builder: (context, snapshot) {
+      final prefs = snapshot.data;
+      if (prefs == null) {
+        return MaterialApp(
+          title: 'Sprout',
+          debugShowCheckedModeBanner: false,
+          theme: SproutTheme.lightTheme,
+          darkTheme: SproutTheme.darkTheme,
+          home: SproutSplashScreen(
+            onRetry: snapshot.hasError
+                ? () => setState(() => _startup = _load())
+                : null,
+          ),
+        );
+      }
+      return ProviderScope(
+        overrides: [
+          tutorialStorageProvider.overrideWithValue(TutorialStorage(prefs)),
+        ],
+        child: SproutApp(
+          hasCompletedOnboarding:
+              prefs.getBool('sprout_has_completed_onboarding') ?? false,
+        ),
+      );
+    },
   );
 }
 
@@ -74,13 +109,33 @@ class SproutApp extends ConsumerStatefulWidget {
   ConsumerState<SproutApp> createState() => _SproutAppState();
 }
 
-class _SproutAppState extends ConsumerState<SproutApp> {
+class _SproutAppState extends ConsumerState<SproutApp>
+    with WidgetsBindingObserver {
   late bool _showMainApp;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _showMainApp = widget.hasCompletedOnboarding;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    final themeMode = ref.read(themeModeProvider);
+    if (themeMode == ThemeMode.system && mounted) {
+      final isDark =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+      SproutColors.setDarkMode(isDark);
+      setState(() {});
+    }
   }
 
   void _onOnboardingComplete() {
@@ -102,8 +157,10 @@ class _SproutAppState extends ConsumerState<SproutApp> {
       builder: (context, child) {
         // Keep SproutColors dynamically synchronized with the resolved brightness
         final themeMode = ref.watch(themeModeProvider);
-        final platformDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-        final isDark = themeMode == ThemeMode.dark ||
+        final platformDark =
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+        final isDark =
+            themeMode == ThemeMode.dark ||
             (themeMode == ThemeMode.system && platformDark);
         SproutColors.setDarkMode(isDark);
 
@@ -112,7 +169,9 @@ class _SproutAppState extends ConsumerState<SproutApp> {
           statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
           statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
           systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+          systemNavigationBarIconBrightness: isDark
+              ? Brightness.light
+              : Brightness.dark,
           systemNavigationBarDividerColor: Colors.transparent,
           systemStatusBarContrastEnforced: false,
           systemNavigationBarContrastEnforced: false,
@@ -125,9 +184,18 @@ class _SproutAppState extends ConsumerState<SproutApp> {
           child: child!,
         );
       },
-      home: _showMainApp
-          ? const MainShellScreen()
-          : OnboardingScreen(onComplete: _onOnboardingComplete),
+      home: Builder(
+        builder: (context) => AnimatedSwitcher(
+          duration: SproutMotion.scaled(context, SproutMotion.medium),
+          switchInCurve: SproutMotion.emphasized,
+          child: _showMainApp
+              ? const MainShellScreen(key: ValueKey('sprout_main_shell'))
+              : OnboardingScreen(
+                  key: const ValueKey('sprout_onboarding'),
+                  onComplete: _onOnboardingComplete,
+                ),
+        ),
+      ),
     );
   }
 }

@@ -1,7 +1,15 @@
+import '../../design/motion.dart';
+import '../../design/components/sprout_recipe_card.dart';
+
+import '../../core/dietary_restrictions.dart';
+import '../../design/components/sprout_dietary_review.dart';
+
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/ingredient_matcher.dart';
 import '../../design/colors.dart';
 import '../../design/components/sprout_bouncy_tap.dart';
@@ -27,7 +35,9 @@ import '../../services/recipe_translation_service.dart';
 class RecipeDetailScreen extends ConsumerStatefulWidget {
   final Recipe recipe;
 
-  const RecipeDetailScreen({super.key, required this.recipe});
+  final Object? heroTag;
+
+  const RecipeDetailScreen({super.key, required this.recipe, this.heroTag});
 
   @override
   ConsumerState<RecipeDetailScreen> createState() => _RecipeDetailScreenState();
@@ -38,9 +48,12 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
   late TabController _tabController;
   late Recipe _recipe;
   late int _servings;
+  final _checked = <int>{};
+  bool _showFullDescription = false;
   late bool _isSaved;
   bool _isLoadingDetails = false;
   bool _hasAddedToShoppingList = false;
+  bool _addingGroceries = false;
 
   // Bilingual Translation State
   String _currentLanguage = 'en'; // 'en' or 'hi'
@@ -117,6 +130,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
   }
 
   void _toggleSave() async {
+    HapticFeedback.selectionClick();
     setState(() {
       _isSaved = !_isSaved;
     });
@@ -134,10 +148,10 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
     MealType selectedMeal = hour < 11
         ? MealType.breakfast
         : hour < 15
-            ? MealType.lunch
-            : hour < 18
-                ? MealType.snack
-                : MealType.dinner;
+        ? MealType.lunch
+        : hour < 18
+        ? MealType.snack
+        : MealType.dinner;
 
     const shortDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -150,10 +164,15 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
           builder: (context, setModalState) {
             return SafeArea(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
+                ),
                 decoration: BoxDecoration(
                   color: SproutColors.surface,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(32),
+                  ),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -173,7 +192,10 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Add to Meal Plan 🗓️', style: SproutTypography.h3()),
+                        Text(
+                          'Add to Meal Plan 🗓️',
+                          style: SproutTypography.h3(),
+                        ),
                         IconButton(
                           icon: const Icon(Icons.close_rounded),
                           onPressed: () => Navigator.of(ctx).pop(),
@@ -208,8 +230,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                               selected: isSel,
                               selectedColor: SproutColors.sproutGreen,
                               labelStyle: TextStyle(
-                                color:
-                                    isSel ? Colors.white : SproutColors.primaryInk,
+                                color: isSel
+                                    ? Colors.white
+                                    : SproutColors.primaryInk,
                                 fontWeight: FontWeight.w600,
                               ),
                               onSelected: (_) {
@@ -240,7 +263,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           selected: isSel,
                           selectedColor: SproutColors.sproutGreen,
                           labelStyle: TextStyle(
-                            color: isSel ? Colors.white : SproutColors.primaryInk,
+                            color: isSel
+                                ? Colors.white
+                                : SproutColors.primaryInk,
                             fontWeight: FontWeight.w600,
                           ),
                           onSelected: (_) {
@@ -259,8 +284,15 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         final nav = Navigator.of(context);
                         HapticFeedback.mediumImpact();
                         Navigator.of(ctx).pop();
-                        await ref.read(mealPlanProvider.notifier).addOrUpdateMeal(
+                        await ref
+                            .read(mealPlanProvider.notifier)
+                            .addOrUpdateMeal(
                               dayOfWeek: selectedDay,
+                              plannedDate: DateUtils.addDaysToDate(
+                                DateTime.now(),
+                                selectedDay - DateTime.now().weekday,
+                              ),
+                              servings: _servings,
                               mealType: selectedMeal,
                               recipe: _recipe,
                             );
@@ -286,7 +318,6 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         );
                       },
                     ),
-
                   ],
                 ),
               ),
@@ -297,27 +328,32 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
     );
   }
 
-
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final heroHeight = size.height * 0.38;
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
-
-    // Theme-adaptive top navigation button tokens for optimal readability over food photos
-    final navBtnBg = isDark
-        ? const Color(0xCC1A241F)
-        : Colors.white.withValues(alpha: 0.88);
-    final navBtnBorder = isDark
-        ? Colors.white.withValues(alpha: 0.18)
-        : Colors.white.withValues(alpha: 0.6);
-    final navBtnShadow = isDark
-        ? Colors.black.withValues(alpha: 0.35)
-        : Colors.black.withValues(alpha: 0.08);
-    final navBtnIconColor = isDark
-        ? Colors.white
-        : SproutColors.lightPrimaryInk;
-
+    final heroHeight = (size.height * .43).clamp(246.0, 410.0);
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
+        SproutColors.isDarkMode;
+    Widget glass(String hint, VoidCallback? onTap, Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+          child: IconButton(
+            tooltip: hint,
+            onPressed: onTap,
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.black.withValues(alpha: .38),
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white30),
+              fixedSize: const Size.square(44),
+            ),
+            icon: child,
+          ),
+        ),
+      ),
+    );
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
@@ -333,250 +369,184 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
           ),
           CustomScrollView(
             slivers: [
-              // Hero Image & Overlay AppBar
-              SliverToBoxAdapter(
-                child: Stack(
-                  children: [
-                    // Hero Food Image with Shared Element Transition & Subtle Rounded Lower Corners (Section 2.2)
-                    Hero(
-                      tag: 'recipe_image_${_recipe.id}',
-                      child: ClipRRect(
-                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-                        child: SizedBox(
-                          height: heroHeight,
-                          width: double.infinity,
+              SliverAppBar(
+                pinned: true,
+                stretch: true,
+                automaticallyImplyLeading: false,
+                backgroundColor: SproutColors.surface,
+                expandedHeight: heroHeight,
+                toolbarHeight: 64,
+                scrolledUnderElevation: 0,
+                leadingWidth: 64,
+                leading: Center(
+                  child: glass(
+                    'Back',
+                    () => Navigator.maybePop(context),
+                    const Icon(Icons.arrow_back_rounded),
+                  ),
+                ),
+                actions: [
+                  glass(
+                    'Switch language',
+                    _isTranslating ? null : _toggleLanguage,
+                    _isTranslating
+                        ? const SizedBox.square(
+                            dimension: 17,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(
+                            _currentLanguage == 'hi' ? 'HI' : 'EN',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                  ),
+                  glass(
+                    'Share recipe',
+                    _showShareCardSheet,
+                    const Icon(Icons.share_outlined, size: 21),
+                  ),
+                  glass(
+                    _isSaved ? 'Unsave recipe' : 'Save recipe',
+                    _toggleSave,
+                    AnimatedSwitcher(
+                      duration: SproutMotion.scaled(
+                        context,
+                        SproutMotion.medium,
+                      ),
+                      child: Icon(
+                        _isSaved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        key: ValueKey(_isSaved),
+                        color: _isSaved ? SproutColors.butter : Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                flexibleSpace: LayoutBuilder(
+                  builder: (context, box) {
+                    final inset = MediaQuery.viewPaddingOf(context).top;
+                    final collapsed = (1 - (box.maxHeight - inset - 64) / 100)
+                        .clamp(0.0, 1.0);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Hero(
+                          tag: widget.heroTag ?? 'recipe_image_${_recipe.id}',
                           child: SproutRecipeImage(
                             imageUrl: _recipe.imageUrl,
                             cuisine: _recipe.cuisine,
                             title: _recipe.title,
-                            height: heroHeight,
-                            width: double.infinity,
+                            height: box.maxHeight,
+                            width: box.maxWidth,
                             isDetail: true,
+                            borderRadius: BorderRadius.zero,
                           ),
                         ),
-                      ),
-                    ),
-
-                    // Top Navigation Action Icons: Back on left, Share & Favorite on right (Section 2.3)
-                    SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16.0,
-                          vertical: 8.0,
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black45,
+                                Colors.transparent,
+                                Colors.black26,
+                              ],
+                            ),
+                          ),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            // Back Button
-                            SproutBouncyTap(
-                              onTap: () => Navigator.of(context).pop(),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(24),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                                  child: Container(
-                                    padding: const EdgeInsets.all(9),
-                                    decoration: BoxDecoration(
-                                      color: navBtnBg,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: navBtnBorder,
-                                        width: 1,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: navBtnShadow,
-                                          blurRadius: 10,
+                        if (collapsed < 1)
+                          Positioned(
+                            bottom: -1,
+                            left: 0,
+                            right: 0,
+                            height: 26 * (1 - collapsed),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: SproutColors.surface,
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(30),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (collapsed > 0)
+                          ClipRect(
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(
+                                sigmaX: collapsed * 14,
+                                sigmaY: collapsed * 14,
+                              ),
+                              child: ColoredBox(
+                                color: SproutColors.forestGreen.withValues(
+                                  alpha: .72 * collapsed,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    65,
+                                    inset,
+                                    167,
+                                    0,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Opacity(
+                                      opacity: collapsed,
+                                      child: Text(
+                                        _recipe.displayTitle,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: SproutTypography.smallBold(
+                                          color: Colors.white,
                                         ),
-                                      ],
-                                    ),
-                                    child: Icon(
-                                      Icons.arrow_back_rounded,
-                                      color: navBtnIconColor,
-                                      size: 20,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-
-                            // Action Buttons: Language Switcher, Share, Favorite
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // Language Switcher Button [ 🌐 EN | HI ]
-                                SproutBouncyTap(
-                                  onTap: _isTranslating ? null : _toggleLanguage,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(24),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                        decoration: BoxDecoration(
-                                          color: navBtnBg,
-                                          borderRadius: BorderRadius.circular(20),
-                                          border: Border.all(
-                                            color: navBtnBorder,
-                                            width: 1,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: navBtnShadow,
-                                              blurRadius: 10,
-                                            ),
-                                          ],
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (_isTranslating)
-                                              SizedBox(
-                                                width: 13,
-                                                height: 13,
-                                                child: CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: navBtnIconColor,
-                                                ),
-                                              )
-                                            else
-                                              const Text('🌐', style: TextStyle(fontSize: 12)),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              _currentLanguage == 'hi' ? 'HI' : 'EN',
-                                              style: TextStyle(
-                                                color: navBtnIconColor,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-
-                                // Share Button
-                                SproutBouncyTap(
-                                  onTap: _showShareCardSheet,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(24),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(9),
-                                        decoration: BoxDecoration(
-                                          color: navBtnBg,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: navBtnBorder,
-                                            width: 1,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: navBtnShadow,
-                                              blurRadius: 10,
-                                            ),
-                                          ],
-                                        ),
-                                        child: Icon(
-                                          Icons.share_outlined,
-                                          color: navBtnIconColor,
-                                          size: 19,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-
-                                // Heart Save Button
-                                SproutBouncyTap(
-                                  onTap: _toggleSave,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(24),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(9),
-                                        decoration: BoxDecoration(
-                                          color: navBtnBg,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: navBtnBorder,
-                                            width: 1,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: navBtnShadow,
-                                              blurRadius: 10,
-                                            ),
-                                          ],
-                                        ),
-                                        child: Icon(
-                                          _isSaved
-                                              ? Icons.favorite_rounded
-                                              : Icons.favorite_border_rounded,
-                                          color: _isSaved
-                                              ? SproutColors.tomato
-                                              : navBtnIconColor,
-                                          size: 20,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
-
               // Recipe Body Details
               SliverToBoxAdapter(
                 child: Container(
                   decoration: BoxDecoration(
                     color: SproutColors.surface,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(32),
+                    ),
                   ),
-                  transform: Matrix4.translationValues(0.0, -24.0, 0.0),
-                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 100),
+
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Match Banner if navigated from Scanner
                       if (_recipe.matchPercentage > 0) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
+                        DecoratedBox(
                           decoration: BoxDecoration(
-                            color: SproutColors.sproutGreen.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
+                            color: SproutColors.accent.withValues(alpha: .12),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.verified_rounded,
-                                color: SproutColors.sproutGreen,
-                                size: 16,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            child: Text(
+                              '${_recipe.matchPercentage.toInt()}% pantry match',
+                              style: SproutTypography.smallBold(
+                                color: SproutColors.accent,
                               ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${_recipe.matchPercentage.toInt()}% Pantry Match',
-                                style: SproutTypography.smallBold(
-                                  color: SproutColors.sproutGreen,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -586,10 +556,13 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                       Text(
                         _recipe.displayTitle,
                         style: SproutTypography.h2(
-                          color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
+                          color: isDark
+                              ? SproutColors.nightPrimaryInk
+                              : SproutColors.forestGreen,
                         ).copyWith(fontSize: 26, letterSpacing: -0.3),
                       ),
-                      if (_recipe.subtitle != null && _recipe.subtitle!.isNotEmpty) ...[
+                      if (_recipe.subtitle != null &&
+                          _recipe.subtitle!.isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Text(
                           _recipe.subtitle!,
@@ -628,7 +601,12 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                                       ),
                                     ],
                                   ),
-                                  Text('·', style: SproutTypography.smallBold(color: SproutColors.sage)),
+                                  Text(
+                                    '·',
+                                    style: SproutTypography.smallBold(
+                                      color: SproutColors.sage,
+                                    ),
+                                  ),
                                 ],
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -647,7 +625,12 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                                     ),
                                   ],
                                 ),
-                                Text('·', style: SproutTypography.smallBold(color: SproutColors.sage)),
+                                Text(
+                                  '·',
+                                  style: SproutTypography.smallBold(
+                                    color: SproutColors.sage,
+                                  ),
+                                ),
                                 Text(
                                   '$_servings ${_servings == 1 ? 'serving' : 'servings'}',
                                   style: SproutTypography.body(
@@ -655,7 +638,12 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                                   ),
                                 ),
                                 if (_recipe.cuisine.trim().isNotEmpty) ...[
-                                  Text('·', style: SproutTypography.smallBold(color: SproutColors.sage)),
+                                  Text(
+                                    '·',
+                                    style: SproutTypography.smallBold(
+                                      color: SproutColors.sage,
+                                    ),
+                                  ),
                                   Text(
                                     _recipe.cuisine,
                                     style: SproutTypography.body(
@@ -671,16 +659,23 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           SproutBouncyTap(
                             onTap: _showAddToPlanSheet,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? Colors.white.withValues(alpha: 0.08)
-                                    : SproutColors.sproutGreen.withValues(alpha: 0.08),
+                                    : SproutColors.sproutGreen.withValues(
+                                        alpha: 0.08,
+                                      ),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: isDark
                                       ? Colors.white.withValues(alpha: 0.30)
-                                      : SproutColors.sproutGreen.withValues(alpha: 0.35),
+                                      : SproutColors.sproutGreen.withValues(
+                                          alpha: 0.35,
+                                        ),
                                   width: 1.2,
                                 ),
                               ),
@@ -690,13 +685,17 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                                   Icon(
                                     Icons.calendar_month_outlined,
                                     size: 14,
-                                    color: isDark ? const Color(0xFF68D391) : SproutColors.sproutGreen,
+                                    color: isDark
+                                        ? const Color(0xFF68D391)
+                                        : SproutColors.sproutGreen,
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
                                     'Plan',
                                     style: SproutTypography.caption(
-                                      color: isDark ? const Color(0xFF68D391) : SproutColors.sproutGreen,
+                                      color: isDark
+                                          ? const Color(0xFF68D391)
+                                          : SproutColors.sproutGreen,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -707,15 +706,6 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         ],
                       ),
                       const SizedBox(height: 16),
-
-                      // Description
-                      Text(
-                        _recipe.description,
-                        style: SproutTypography.body(
-                          color: SproutColors.secondaryInk,
-                        ).copyWith(height: 1.5),
-                      ),
-                      const SizedBox(height: 24),
 
                       // Serving Size Adjuster
                       Container(
@@ -733,9 +723,11 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Servings',
-                              style: SproutTypography.bodyBold(),
+                            Expanded(
+                              child: Text(
+                                'Servings',
+                                style: SproutTypography.bodyBold(),
+                              ),
                             ),
                             Row(
                               children: [
@@ -752,10 +744,13 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16.0,
                                   ),
-                                  child: Text(
-                                    '$_servings',
-                                    style: SproutTypography.bodyBold(
-                                      color: SproutColors.sproutGreen,
+                                  child: SproutChange(
+                                    child: Text(
+                                      '$_servings',
+                                      key: ValueKey(_servings),
+                                      style: SproutTypography.bodyBold(
+                                        color: SproutColors.sproutGreen,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -773,7 +768,52 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           ],
                         ),
                       ),
+                      if (_recipe.description.trim().isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          _recipe.description,
+                          maxLines:
+                              _showFullDescription ||
+                                  _recipe.description.length <= 160
+                              ? null
+                              : 3,
+                          overflow:
+                              _showFullDescription ||
+                                  _recipe.description.length <= 160
+                              ? TextOverflow.visible
+                              : TextOverflow.ellipsis,
+                          style: SproutTypography.body(
+                            color: SproutColors.secondaryInk,
+                          ),
+                        ),
+                        if (_recipe.description.length > 160)
+                          TextButton(
+                            onPressed: () => setState(
+                              () =>
+                                  _showFullDescription = !_showFullDescription,
+                            ),
+                            child: Text(
+                              _showFullDescription ? 'Read less' : 'Read more',
+                            ),
+                          ),
+                      ],
                       const SizedBox(height: 24),
+
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final restrictions =
+                              DietaryRestriction.fromPreferences(
+                                ref.watch(preferencesProvider),
+                              );
+                          return SproutDietaryReview(
+                            restrictions: restrictions,
+                            findings: DietaryRestrictions.recipe(
+                              _recipe,
+                              restrictions,
+                            ),
+                          );
+                        },
+                      ),
 
                       // Tab Bar (Section 11: Lighter editorial treatment with underline)
                       Container(
@@ -797,9 +837,14 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           ),
                           labelColor: SproutColors.primaryInk,
                           unselectedLabelColor: SproutColors.muted,
-                          labelStyle: SproutTypography.bodyBold().copyWith(fontSize: 14),
-                          unselectedLabelStyle: SproutTypography.body().copyWith(fontSize: 14),
-                          labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+                          labelStyle: SproutTypography.bodyBold().copyWith(
+                            fontSize: 14,
+                          ),
+                          unselectedLabelStyle: SproutTypography.body()
+                              .copyWith(fontSize: 14),
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                          ),
                           dividerColor: Colors.transparent,
                           tabs: const [
                             Tab(text: 'Ingredients'),
@@ -825,6 +870,8 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           }
                         },
                       ),
+                      const SizedBox(height: 24),
+                      _RelatedRecipes(recipe: widget.recipe),
                       // Generous bottom clearance to ensure content scrolls completely clear of floating cooking bar
                       const SizedBox(height: 120),
                     ],
@@ -834,51 +881,45 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
             ],
           ),
 
-          // Bottom Fixed "Start Cooking" Button (Theme-adaptive glass container)
           Positioned(
             bottom: 0,
             left: 0,
             right: 0,
-            child: ClipRRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? SproutColors.nightSurface.withValues(alpha: 0.94)
-                        : Colors.white.withValues(alpha: 0.95),
-                    border: Border(
-                      top: BorderSide(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.12)
-                            : SproutColors.sage.withValues(alpha: 0.25),
-                        width: 1.0,
-                      ),
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.only(bottom: 16),
+              child: Center(
+                child: Material(
+                  elevation: 4,
+                  shadowColor: Colors.black26,
+                  color: Colors.transparent,
+                  shape: const StadiumBorder(),
+                  child: SproutButton(
+                    icon: const Icon(
+                      Icons.soup_kitchen_outlined,
+                      color: Colors.white,
+                      size: 20,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.05),
-                        blurRadius: 16,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
+                    label: _currentLanguage == 'hi'
+                        ? 'पकाना शुरू करें →'
+                        : 'Start Cooking →',
+                    onPressed: _recipe.instructions.isEmpty
+                        ? null
+                        : () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => CookingScreen(
+                                  recipe: _recipe,
+                                  servings: _servings,
+                                ),
+                              ),
+                            );
+                          },
                   ),
-              child: SproutButton(
-                label: _currentLanguage == 'hi' ? 'पकाना शुरू करें →' : 'Start Cooking →',
-                width: double.infinity,
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => CookingScreen(recipe: _recipe),
-                    ),
-                  );
-                },
+                ),
               ),
             ),
           ),
-        ),
-      ),
         ],
       ),
     );
@@ -888,23 +929,32 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
     required IconData icon,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: SproutColors.surface,
-          shape: BoxShape.circle,
-          border: Border.all(color: SproutColors.sage.withValues(alpha: 0.3)),
-        ),
-        child: Icon(icon, size: 16, color: SproutColors.primaryInk),
+    return IconButton(
+      tooltip: icon == Icons.add_rounded
+          ? 'Increase servings'
+          : 'Decrease servings',
+      onPressed: onTap,
+      icon: Icon(icon, size: 20),
+      style: IconButton.styleFrom(
+        backgroundColor: SproutColors.surface,
+        foregroundColor: SproutColors.primaryInk,
       ),
     );
   }
 
   Widget _buildIngredientsList() {
     final scale = _servings / (_recipe.servings > 0 ? _recipe.servings : 1);
-    final missing = _recipe.missingIngredients;
+    final owned = ref.watch(availableIngredientsProvider);
+    final missing = _recipe.ingredients
+        .where(
+          (line) => !owned.any(
+            (item) => IngredientMatcher.isMatch(
+              userItem: item,
+              recipeIngredient: line,
+            ),
+          ),
+        )
+        .toList();
     final hasMissing = missing.isNotEmpty;
 
     if (_isLoadingDetails) {
@@ -922,7 +972,11 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
           padding: const EdgeInsets.symmetric(vertical: 32.0),
           child: Column(
             children: [
-              const Icon(Icons.menu_book_rounded, size: 36, color: SproutColors.sage),
+              const Icon(
+                Icons.menu_book_rounded,
+                size: 36,
+                color: SproutColors.sage,
+              ),
               const SizedBox(height: 8),
               Text(
                 'Ingredients are being prepared for this recipe.',
@@ -940,13 +994,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
         // Compact Actionable Shopping List Utility Card (Section 4)
         Builder(
           builder: (context) {
-            final pantry = ref.watch(pantryProvider).value ?? [];
-            final normPantry = pantry.map((e) => e.toLowerCase()).toList();
-            final inPantryCount = _recipe.ingredients.where((i) {
-              final l = i.toLowerCase();
-              return normPantry.any((p) => l.contains(p) || p.contains(l));
-            }).length;
-
+            final inPantryCount = _recipe.ingredients.length - missing.length;
             return AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               margin: const EdgeInsets.only(bottom: 16),
@@ -988,10 +1036,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         ),
                         const SizedBox(height: 1),
                         Text(
-                          _hasAddedToShoppingList
-                              ? '${_recipe.ingredients.length} ingredients'
-                              : '${_recipe.ingredients.length} ingredients needed'
-                                  '${inPantryCount > 0 ? ' · $inPantryCount already in pantry' : ''}',
+                          hasMissing
+                              ? '${missing.length} needed · $inPantryCount on hand'
+                              : 'Everything is on hand',
                           style: SproutTypography.caption(
                             color: SproutColors.secondaryInk,
                           ),
@@ -1000,20 +1047,47 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  if (!_hasAddedToShoppingList)
+                  if (!_hasAddedToShoppingList && hasMissing)
                     SproutBouncyTap(
-                      onTap: () {
-                        final rawItems = hasMissing ? missing : _recipe.ingredients;
-                        final itemsToAdd = rawItems
-                            .map((i) => SproutIngredientScaler.scale(i, scale))
-                            .toList();
-                        ref.read(shoppingListProvider.notifier).addItems(
-                          itemsToAdd,
-                          recipeTitle: _recipe.displayTitle,
-                        );
-                        HapticFeedback.lightImpact();
-                        setState(() => _hasAddedToShoppingList = true);
-                      },
+                      onTap: _addingGroceries
+                          ? null
+                          : () async {
+                              setState(() => _addingGroceries = true);
+                              try {
+                                await ref
+                                    .read(shoppingListProvider.notifier)
+                                    .addItems(
+                                      missing
+                                          .map(
+                                            (i) => SproutIngredientScaler.scale(
+                                              i,
+                                              scale,
+                                            ),
+                                          )
+                                          .toList(),
+                                      recipeTitle: _recipe.displayTitle,
+                                    );
+                                if (mounted) {
+                                  setState(
+                                    () => _hasAddedToShoppingList = true,
+                                  );
+                                }
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Could not add groceries. Try again.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _addingGroceries = false);
+                                }
+                              }
+                            },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
@@ -1024,7 +1098,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
-                          '+ Add all',
+                          _addingGroceries ? 'Adding…' : '+ Add missing',
                           style: SproutTypography.caption(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
@@ -1042,7 +1116,10 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         );
                       },
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
                         child: Text(
                           'View list →',
                           style: SproutTypography.caption(
@@ -1058,6 +1135,22 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
           },
         ),
 
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${_checked.length} of ${_recipe.ingredients.length} gathered',
+                style: SproutTypography.smallBold(),
+              ),
+            ),
+            TextButton(
+              onPressed: _checked.isEmpty
+                  ? null
+                  : () => setState(_checked.clear),
+              child: const Text('Reset'),
+            ),
+          ],
+        ),
         // Ingredients split by pantry availability: You have / You're missing
         ..._buildSplitIngredients(missing, scale),
 
@@ -1065,11 +1158,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
 
         // AI-Powered Pantry Substitution Assistant Card (Gemini 3.6 Flash)
         SproutSubstitutionCard(
-          missingIngredients: hasMissing
-              ? missing
-              : (_recipe.cleanedIngredients.isNotEmpty
-                  ? _recipe.cleanedIngredients.take(2).toList()
-                  : _recipe.ingredients.take(2).toList()),
+          missingIngredients: missing,
           recipeTitle: _recipe.title,
         ),
       ],
@@ -1077,49 +1166,27 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
   }
 
   List<Widget> _buildSplitIngredients(List<String> missing, double scale) {
-    final pantry = ref.watch(pantryProvider).value ?? [];
-    final normPantry = pantry.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-
-    bool isHave(String ing) {
-      return normPantry.any((p) => IngredientMatcher.isMatch(userItem: p, recipeIngredient: ing));
-    }
-
-    bool isMissing(String ing) => missing.any(
-          (m) =>
-              IngredientMatcher.isMatch(userItem: m, recipeIngredient: ing) ||
-              IngredientMatcher.isMatch(userItem: ing, recipeIngredient: m),
-        );
-
-    // Only split when we actually have pantry data; otherwise single flat list
-    if (pantry.isEmpty) {
-      return _recipe.ingredients
-          .map((ing) => _buildIngredientRow(ing, isMissing(ing), scale))
-          .toList();
-    }
-
-    final have = _recipe.ingredients
-        .where((i) => isHave(i) && !isMissing(i))
-        .toList();
-    final need = _recipe.ingredients
-        .where((i) => isMissing(i) || !isHave(i))
-        .toList();
-
     final widgets = <Widget>[];
-    if (have.isNotEmpty) {
-      widgets.add(_buildIngredientGroupHeader(
-        icon: Icons.check_circle_rounded,
-        color: SproutColors.sproutGreen,
-        title: 'You have (${have.length})',
-      ));
-      widgets.addAll(have.map((ing) => _buildIngredientRow(ing, false, scale)));
-    }
-    if (need.isNotEmpty) {
-      widgets.add(_buildIngredientGroupHeader(
-        icon: Icons.shopping_basket_outlined,
-        color: SproutColors.tomato,
-        title: 'You need (${need.length})',
-      ));
-      widgets.addAll(need.map((ing) => _buildIngredientRow(ing, true, scale)));
+    for (final isMissing in [false, true]) {
+      final indices = [
+        for (final (i, line) in _recipe.ingredients.indexed)
+          if (missing.contains(line) == isMissing) i,
+      ];
+      if (indices.isEmpty) continue;
+      widgets.add(
+        _buildIngredientGroupHeader(
+          icon: isMissing
+              ? Icons.shopping_basket_outlined
+              : Icons.check_circle_rounded,
+          color: isMissing ? SproutColors.tomato : SproutColors.accent,
+          title: isMissing
+              ? 'You need (${indices.length})'
+              : 'You have (${indices.length})',
+        ),
+      );
+      for (final i in indices) {
+        widgets.add(_buildIngredientRow(i, isMissing, scale));
+      }
     }
     return widgets;
   }
@@ -1141,60 +1208,95 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
     );
   }
 
-  Widget _buildIngredientRow(String ing, bool isMissing, double scale) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: isMissing
-            ? SproutColors.tomato.withValues(alpha: 0.05)
-            : SproutColors.canvas,
-        borderRadius: BorderRadius.circular(12),
-        border: isMissing
-            ? Border.all(color: SproutColors.tomato.withValues(alpha: 0.25))
-            : Border.all(color: SproutColors.sage.withValues(alpha: 0.15)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: isMissing ? SproutColors.tomato : SproutColors.sproutGreen,
-              shape: BoxShape.circle,
-            ),
+  Widget _buildIngredientRow(int index, bool missing, double scale) {
+    final checked = _checked.contains(index);
+    final label = SproutIngredientScaler.scale(
+      _recipe.ingredients[index],
+      scale,
+    );
+    void toggle() {
+      HapticFeedback.selectionClick();
+      setState(() {
+        if (checked) {
+          _checked.remove(index);
+        } else {
+          _checked.add(index);
+        }
+      });
+    }
+
+    return Semantics(
+      checked: checked,
+      label: label,
+      button: true,
+      onTap: toggle,
+      excludeSemantics: true,
+      child: SproutBouncyTap(
+        enableHaptic: false,
+        onTap: toggle,
+        child: AnimatedContainer(
+          duration: SproutMotion.scaled(context, SproutMotion.medium),
+          margin: const EdgeInsets.only(bottom: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+          decoration: BoxDecoration(
+            color: checked
+                ? SproutColors.accent.withValues(alpha: .11)
+                : SproutColors.canvas,
+            borderRadius: BorderRadius.circular(16),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              SproutIngredientScaler.scale(ing, scale),
-              style: SproutTypography.body(fontWeight: FontWeight.w500).copyWith(fontSize: 14.5),
-            ),
+          child: Row(
+            children: [
+              AnimatedSwitcher(
+                duration: SproutMotion.scaled(context, SproutMotion.medium),
+                transitionBuilder: (child, a) =>
+                    ScaleTransition(scale: a, child: child),
+                child: Icon(
+                  checked ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  key: ValueKey(checked),
+                  size: 22,
+                  color: checked
+                      ? SproutColors.accent
+                      : SproutColors.secondaryInk,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SproutChange(
+                    child: Text(
+                      label,
+                      key: ValueKey(label),
+                      style:
+                          SproutTypography.body(
+                            color: checked
+                                ? SproutColors.secondaryInk
+                                : SproutColors.primaryInk,
+                            fontWeight: FontWeight.w500,
+                          ).copyWith(
+                            fontSize: 15,
+                            decoration: checked
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                    ),
+                  ),
+                ),
+              ),
+              if (missing && !checked)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text(
+                    'Missing',
+                    style: SproutTypography.caption(
+                      color: SproutColors.tomato,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          if (isMissing)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: SproutColors.tomato.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                'Missing',
-                style: SproutTypography.caption(
-                  color: SproutColors.tomato,
-                  fontWeight: FontWeight.w700,
-                ).copyWith(fontSize: 11),
-              ),
-            ),
-          if (scale != 1.0)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: Text(
-                '(${scale.toStringAsFixed(1)}x)',
-                style: SproutTypography.caption(color: SproutColors.sage),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -1215,7 +1317,11 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
           padding: const EdgeInsets.symmetric(vertical: 32.0),
           child: Column(
             children: [
-              const Icon(Icons.timer_outlined, size: 36, color: SproutColors.sage),
+              const Icon(
+                Icons.timer_outlined,
+                size: 36,
+                color: SproutColors.sage,
+              ),
               const SizedBox(height: 8),
               Text(
                 'Step-by-step instructions are being prepared.',
@@ -1268,7 +1374,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
 
   Widget _buildNutritionInfo() {
     final nutritionAsync = ref.watch(recipeNutritionProvider(_recipe));
-    final scale = _servings / (_recipe.servings > 0 ? _recipe.servings : 1);
+    final scale = _servings.toDouble();
 
     return nutritionAsync.when(
       loading: () => Container(
@@ -1295,8 +1401,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                   child: Text(
                     'Calculating nutrition with Chef Sprout...',
 
-
-                    style: SproutTypography.caption(color: SproutColors.secondaryInk),
+                    style: SproutTypography.caption(
+                      color: SproutColors.secondaryInk,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1304,16 +1411,19 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
               ],
             ),
             const SizedBox(height: 16),
-            ...List.generate(4, (_) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6.0),
-              child: Container(
-                height: 16,
-                decoration: BoxDecoration(
-                  color: SproutColors.sage.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(4),
+            ...List.generate(
+              4,
+              (_) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6.0),
+                child: Container(
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: SproutColors.sage.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
-            )),
+            ),
           ],
         ),
       ),
@@ -1335,16 +1445,14 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
     final totalMacros = (protein + carbs + fat).clamp(1, 9999);
     final pPct = (protein / totalMacros * 100).round();
     final cPct = (carbs / totalMacros * 100).round();
-    final fPct = (100 - pPct - cPct).clamp(0, 100);
+    final fPct = (fat / totalMacros * 100).round();
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: SproutColors.canvas,
         borderRadius: SproutRadii.borderMd,
-        border: Border.all(
-          color: SproutColors.sage.withValues(alpha: 0.2),
-        ),
+        border: Border.all(color: SproutColors.sage.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1360,9 +1468,7 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                 children: [
                   Text(
                     '$cal',
-                    style: SproutTypography.h2(
-                      color: SproutColors.primaryInk,
-                    ),
+                    style: SproutTypography.h2(color: SproutColors.primaryInk),
                   ),
                   const SizedBox(width: 4),
                   Text(
@@ -1376,7 +1482,10 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
               const SizedBox(width: 8),
               Flexible(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: SproutColors.sproutGreen.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(20),
@@ -1396,7 +1505,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                       Flexible(
                         child: Text(
                           info.isAiEstimated
-                              ? (GroqService().isAvailable ? 'Qwen 3.8' : 'AI Estimate')
+                              ? (GroqService().isAvailable
+                                    ? 'Qwen 3.8'
+                                    : 'AI Estimate')
                               : 'Macro Est.',
                           style: SproutTypography.caption(
                             color: SproutColors.sproutGreen,
@@ -1415,37 +1526,72 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
           const SizedBox(height: 2),
           Text(
             scale == 1.0
-                ? 'Per serving (${_recipe.servings} ${_recipe.servings == 1 ? 'serving' : 'servings'})'
+                ? 'Per serving (1 serving)'
                 : 'Total for $_servings (${info.calories} kcal/serving)',
-            style: SproutTypography.caption(
-              color: SproutColors.secondaryInk,
-            ),
+            style: SproutTypography.caption(color: SproutColors.secondaryInk),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 18),
 
-          // Visual Macro Proportion Bar
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(
-              height: 7,
-              child: Row(
-                children: [
-                  Expanded(flex: pPct.clamp(1, 100), child: Container(color: SproutColors.sproutGreen)),
-                  const SizedBox(width: 2),
-                  Expanded(flex: cPct.clamp(1, 100), child: Container(color: SproutColors.butter)),
-                  const SizedBox(width: 2),
-                  Expanded(flex: fPct.clamp(1, 100), child: Container(color: SproutColors.carrot)),
-                ],
+          TweenAnimationBuilder<double>(
+            key: ValueKey((protein, carbs, fat)),
+            tween: Tween(begin: 0, end: 1),
+            curve: SproutMotion.entrance,
+            duration: SproutMotion.scaled(context, SproutMotion.reveal),
+            builder: (_, value, child) => ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                height: 18,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: SproutColors.sage.withValues(alpha: .18),
+                      ),
+                    ),
+                    if (protein + carbs + fat > 0)
+                      FractionallySizedBox(
+                        widthFactor: value,
+                        child: Row(
+                          children: [
+                            for (final (amount, tint) in [
+                              (protein, SproutColors.sproutGreen),
+                              (carbs, SproutColors.butter),
+                              (fat, SproutColors.carrot),
+                            ])
+                              if (amount > 0)
+                                Expanded(
+                                  flex: amount,
+                                  child: ColoredBox(
+                                    color: tint,
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
           const SizedBox(height: 16),
-
-          _buildMacroRow('Protein', '${protein}g', '$pPct%', SproutColors.sproutGreen),
+          _buildMacroRow(
+            'Protein',
+            '${protein}g',
+            '$pPct%',
+            SproutColors.sproutGreen,
+          ),
           const Divider(height: 16, thickness: 0.5, color: Color(0x1F8DA399)),
-          _buildMacroRow('Carbohydrates', '${carbs}g', '$cPct%', SproutColors.butter),
+          _buildMacroRow(
+            'Carbohydrates',
+            '${carbs}g',
+            '$cPct%',
+            SproutColors.butter,
+          ),
           const Divider(height: 16, thickness: 0.5, color: Color(0x1F8DA399)),
           _buildMacroRow('Fat', '${fat}g', '$fPct%', SproutColors.carrot),
           const Divider(height: 16, thickness: 0.5, color: Color(0x1F8DA399)),
@@ -1461,7 +1607,11 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
               ),
               child: Row(
                 children: [
-                  const Text('🌿', style: TextStyle(fontSize: 14)),
+                  const Icon(
+                    Icons.eco_rounded,
+                    size: 16,
+                    color: SproutColors.sproutGreen,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1481,16 +1631,18 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
     );
   }
 
-  Widget _buildMacroRow(String label, String value, String? percentage, Color dotColor) {
+  Widget _buildMacroRow(
+    String label,
+    String value,
+    String? percentage,
+    Color dotColor,
+  ) {
     return Row(
       children: [
         Container(
           width: 8,
           height: 8,
-          decoration: BoxDecoration(
-            color: dotColor,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -1509,7 +1661,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                 const SizedBox(width: 6),
                 Text(
                   '($percentage)',
-                  style: SproutTypography.caption(color: SproutColors.secondaryInk),
+                  style: SproutTypography.caption(
+                    color: SproutColors.secondaryInk,
+                  ),
                 ),
               ],
             ],
@@ -1517,6 +1671,74 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
         ),
         const SizedBox(width: 8),
         Text(value, style: SproutTypography.bodyBold()),
+      ],
+    );
+  }
+}
+
+final _relatedProvider = FutureProvider.autoDispose
+    .family<List<Recipe>, Recipe>((ref, source) async {
+      final repo = ref.watch(recipeRepositoryProvider);
+      final candidates = await repo.searchRecipes(
+        query: '',
+        cuisine: source.cuisine,
+        diets: [source.diet],
+        pageSize: 24,
+      );
+      final keys = source.cleanedIngredients.toSet();
+      int score(Recipe r) => r.cleanedIngredients.where(keys.contains).length;
+      final choices =
+          candidates
+              .where((r) => r.id != source.id && r.diet == source.diet)
+              .toList()
+            ..sort((a, b) => score(b).compareTo(score(a)));
+      return choices.take(5).toList();
+    });
+
+class _RelatedRecipes extends ConsumerWidget {
+  final Recipe recipe;
+  const _RelatedRecipes({required this.recipe});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final related = ref.watch(_relatedProvider(recipe)).value ?? [];
+    if (related.isEmpty) return const SizedBox.shrink();
+    final saved = ref.watch(savedRecipesProvider).value ?? [];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Similar recipes', style: SproutTypography.h3()),
+        const SizedBox(height: 14),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final r in related)
+                Padding(
+                  padding: const EdgeInsets.only(right: 12, bottom: 10),
+                  child: SproutRecipeCard(
+                    recipe: r.copyWith(isSaved: saved.any((s) => s.id == r.id)),
+                    heroTagPrefix: 'related',
+                    width: 190,
+                    imageHeight: 130,
+                    onFavoriteToggle: () => ref
+                        .read(savedRecipesProvider.notifier)
+                        .toggleFavorite(r),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => RecipeDetailScreen(
+                          recipe: r.copyWith(
+                            isSaved: saved.any((s) => s.id == r.id),
+                          ),
+                          heroTag: 'related_${r.id}',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }

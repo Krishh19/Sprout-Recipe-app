@@ -1,7 +1,177 @@
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/receipt_parser.dart';
 import '../models/pantry_item.dart';
 import '../services/notification_service.dart';
+
+/// Estimates realistic culinary shelf life (in days) and category
+/// when ingredients are added or scanned into the user's digital pantry.
+class ShelfLifeHelper {
+  ShelfLifeHelper._();
+
+  static int estimateShelfLifeDays(String rawName) {
+    final name = rawName.toLowerCase().trim();
+
+    if (_matchesAny(name, const [
+      'chicken',
+      'mutton',
+      'lamb',
+      'beef',
+      'pork',
+      'fish',
+      'prawn',
+      'shrimp',
+      'salmon',
+      'seafood',
+      'meat',
+      'keema',
+    ])) {
+      return 2;
+    }
+
+    if (_matchesAny(name, const [
+      'coriander',
+      'cilantro',
+      'mint',
+      'pudina',
+      'spinach',
+      'palak',
+      'methi',
+      'lettuce',
+      'parsley',
+      'basil',
+      'curry leaves',
+      'dill',
+      'kale',
+      'berries',
+      'strawberry',
+      'mushroom',
+      'mushrooms',
+      'sprouts',
+    ])) {
+      return 3;
+    }
+
+    if (_matchesAny(name, const [
+      'paneer',
+      'tofu',
+      'milk',
+      'cream',
+      'malai',
+      'curd',
+      'yogurt',
+      'dahi',
+      'buttermilk',
+      'bread',
+      'batter',
+      'dosa batter',
+      'coconut milk',
+    ])) {
+      return 5;
+    }
+
+    if (_matchesAny(name, const [
+      'tomato',
+      'cucumber',
+      'capsicum',
+      'bell pepper',
+      'broccoli',
+      'cauliflower',
+      'brinjal',
+      'eggplant',
+      'zucchini',
+      'okra',
+      'bhindi',
+      'peas',
+      'green chilli',
+      'green chili',
+      'avocado',
+      'banana',
+    ])) {
+      return 7;
+    }
+
+    if (_matchesAny(name, const [
+      'butter',
+      'cheese',
+      'egg',
+      'eggs',
+      'lemon',
+      'lime',
+      'carrot',
+      'beetroot',
+      'cabbage',
+      'radish',
+      'apple',
+      'orange',
+    ])) {
+      return 14;
+    }
+
+    if (_matchesAny(name, const [
+      'onion',
+      'potato',
+      'garlic',
+      'ginger',
+      'sweet potato',
+      'pumpkin',
+    ])) {
+      return 21;
+    }
+
+    if (_matchesAny(name, const [
+      'rice',
+      'dal',
+      'lentil',
+      'pulses',
+      'chickpea',
+      'rajma',
+      'kidney beans',
+      'flour',
+      'atta',
+      'maida',
+      'oats',
+      'pasta',
+      'macaroni',
+      'noodles',
+      'sugar',
+      'salt',
+      'oil',
+      'ghee',
+      'spice',
+      'masala',
+      'turmeric',
+      'cumin',
+      'jeera',
+      'cardamom',
+      'cinnamon',
+      'pepper',
+      'soya',
+      'honey',
+    ])) {
+      return 180;
+    }
+
+    return 7;
+  }
+
+  static String estimateCategory(String rawName) {
+    final days = estimateShelfLifeDays(rawName);
+    if (days <= 3) return 'Fresh Herbs & Proteins';
+    if (days <= 7) return 'Fresh Produce & Dairy';
+    if (days <= 21) return 'Pantry Produce';
+    return 'Dry Staples';
+  }
+
+  static bool _matchesAny(String text, List<String> keywords) {
+    for (final k in keywords) {
+      if (text == k || text.contains(k)) return true;
+    }
+    return false;
+  }
+}
 
 /// Persists the user's pantry ingredients locally so Home can show
 /// "You Can Make Now" without rescanning, and recipe detail can
@@ -25,20 +195,14 @@ class PantryRepository {
   ];
 
   Future<List<String>> fetchPantry() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getStringList(_key) ?? [];
-    } catch (_) {
-      // Storage unavailable (e.g. in tests) — degrade to empty pantry
-      return [];
-    }
+    return (await fetchPantryItems()).map((item) => item.name).toList();
   }
 
   Future<List<String>> fetchStaples() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getStringList(_staplesKey);
-      if (saved == null || saved.isEmpty) {
+      if (saved == null) {
         return List<String>.from(defaultStaples);
       }
       return saved;
@@ -98,102 +262,179 @@ class PantryRepository {
     return saveStaples(defaultStaples);
   }
 
-  Future<List<String>> _save(List<String> items) async {
-    // Deduplicate, normalize to lowercase, keep insertion order
-    final unique = <String>[];
-    for (final item in items) {
-      final normalized = item.trim().toLowerCase();
-      if (normalized.isNotEmpty && !unique.contains(normalized)) {
-        unique.add(normalized);
+  static const String _itemsKeyV2 = 'sprout_pantry_items_v2';
+  Future<void> _pendingWrite = Future.value();
+
+  PantryItem _newItem(String name, DateTime now) => PantryItem(
+    id: name.replaceAll(' ', '_'),
+    name: name,
+    category: ShelfLifeHelper.estimateCategory(name),
+    addedAt: now,
+    expiresAt: now.add(
+      Duration(days: ShelfLifeHelper.estimateShelfLifeDays(name)),
+    ),
+  );
+
+  List<PantryItem> _read(SharedPreferences prefs) {
+    final raw = prefs.getStringList(_itemsKeyV2);
+    if (raw == null) {
+      final now = DateTime.now();
+      return (prefs.getStringList(_key) ?? [])
+          .map((name) => name.trim().toLowerCase())
+          .where((name) => name.isNotEmpty)
+          .toSet()
+          .map((name) => _newItem(name, now))
+          .toList();
+    }
+
+    final items = <PantryItem>[];
+    for (final row in raw) {
+      try {
+        final item = PantryItem.fromJson(jsonDecode(row));
+        items.add(item);
+      } on FormatException {
+        // Retain the other records if a row is damaged.
+      } on TypeError {
+        // Retain the other records if a row is damaged.
       }
     }
+    return items;
+  }
+
+  Future<List<PantryItem>> _mutate(
+    List<PantryItem> Function(List<PantryItem>) update,
+  ) {
+    final write = _pendingWrite.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final items = update(_read(prefs));
+      final saved = await prefs.setStringList(
+        _itemsKeyV2,
+        items.map((item) => jsonEncode(item.toJson())).toList(),
+      );
+      if (!saved) throw StateError('Could not save pantry');
+      return items;
+    });
+    _pendingWrite = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return write;
+  }
+
+  Future<List<PantryItem>> fetchPantryItems() async {
+    await _pendingWrite;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_key, unique);
+      if (!prefs.containsKey(_itemsKeyV2) && prefs.containsKey(_key)) {
+        return await _mutate((items) => items);
+      }
+      return _read(prefs);
     } catch (_) {
-      // Persistence unavailable — keep the in-memory result
+      return [];
     }
-    return unique;
   }
 
   Future<List<String>> addItems(List<String> names) async {
-    final current = await fetchPantry();
-    return _save([...current, ...names]);
+    final items = await _mutate((items) {
+      final existing = items
+          .map((item) => item.name.trim().toLowerCase())
+          .toSet();
+      final now = DateTime.now();
+      for (final input in names) {
+        final name = input.trim().toLowerCase();
+        if (name.isNotEmpty && existing.add(name)) {
+          items.add(_newItem(name, now));
+        }
+      }
+      return items;
+    });
+    return items.map((item) => item.name).toList();
+  }
+
+  Future<List<String>> addPurchases(List<ReceiptItem> purchases) async {
+    final items = await _mutate((items) {
+      final now = DateTime.now();
+      for (final purchase in purchases) {
+        final name = purchase.name.trim().toLowerCase();
+        final quantity = purchase.quantity.trim();
+        if (name.isEmpty || quantity.isEmpty) continue;
+        final index = items.indexWhere(
+          (item) => item.name.toLowerCase() == name,
+        );
+        if (index < 0) {
+          items.add(_newItem(name, now).copyWith(quantity: quantity));
+        } else {
+          final item = items[index];
+          items[index] = item.copyWith(
+            quantity: ReceiptParser.addQuantity(item.quantity, quantity),
+          );
+        }
+      }
+      return items;
+    });
+    return items.map((item) => item.name).toList();
   }
 
   Future<List<String>> removeItem(String name) async {
-    final current = await fetchPantry();
-    current.removeWhere((i) => i.toLowerCase() == name.toLowerCase());
-    return _save(current);
+    final items = await _mutate(
+      (items) => items
+        ..removeWhere(
+          (item) => item.name.toLowerCase() == name.trim().toLowerCase(),
+        ),
+    );
+    return items.map((item) => item.name).toList();
   }
 
   Future<List<String>> clear() async {
-    return _save([]);
-  }
-
-  // --- Structured PantryItem & Freshness Tracking ---
-  static const String _itemsKeyV2 = 'sprout_pantry_items_v2';
-
-  Future<List<PantryItem>> fetchPantryItems() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getStringList(_itemsKeyV2);
-      if (raw != null && raw.isNotEmpty) {
-        return raw.map((s) => PantryItem.fromJson(jsonDecode(s))).toList();
-      }
-
-      // Backward-compatibility: migrate legacy string list
-      final legacy = await fetchPantry();
-      if (legacy.isNotEmpty) {
-        final migrated = legacy.map((name) {
-          return PantryItem(
-            id: name.toLowerCase().replaceAll(' ', '_'),
-            name: name,
-            category: 'Pantry',
-            addedAt: DateTime.now(),
-          );
-        }).toList();
-        await savePantryItems(migrated);
-        return migrated;
-      }
-    } catch (_) {}
+    await _mutate((_) => []);
     return [];
   }
 
   Future<void> savePantryItems(List<PantryItem> items) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final jsonList = items.map((it) => jsonEncode(it.toJson())).toList();
-      await prefs.setStringList(_itemsKeyV2, jsonList);
-      // Synchronize legacy string keys
-      await _save(items.map((it) => it.name).toList());
-    } catch (_) {}
+    await _mutate((_) => items);
   }
 
-  Future<List<PantryItem>> addStructuredItem(PantryItem item) async {
-    final current = await fetchPantryItems();
-    current.removeWhere((i) => i.id == item.id || i.name.toLowerCase() == item.name.toLowerCase());
-    current.add(item);
-    await savePantryItems(current);
-    return current;
-  }
+  Future<List<PantryItem>> addStructuredItem(PantryItem item) => _mutate(
+    (items) => items
+      ..removeWhere(
+        (other) =>
+            other.id == item.id ||
+            other.name.toLowerCase() == item.name.toLowerCase(),
+      )
+      ..add(item),
+  );
 
-  Future<List<PantryItem>> removeStructuredItem(String id) async {
-    final current = await fetchPantryItems();
-    current.removeWhere((i) => i.id == id);
-    await savePantryItems(current);
-    return current;
-  }
+  Future<List<PantryItem>> removeStructuredItem(String id) =>
+      _mutate((items) => items..removeWhere((item) => item.id == id));
 
-  Future<List<PantryItem>> updateItemExpiry(String id, DateTime expiresAt) async {
-    final current = await fetchPantryItems();
-    final index = current.indexWhere((i) => i.id == id);
-    if (index != -1) {
-      current[index] = current[index].copyWith(expiresAt: expiresAt);
-      await savePantryItems(current);
-    }
-    return current;
-  }
+  Future<List<PantryItem>> updateItemDetails(
+    String id, {
+    required String quantity,
+    DateTime? expiresAt,
+  }) => _mutate(
+    (items) => [
+      for (final item in items)
+        if (item.id == id)
+          item.copyWith(
+            quantity: quantity,
+            expiresAt: expiresAt,
+            expiryEstimated: expiresAt == null ? item.expiryEstimated : false,
+          )
+        else
+          item,
+    ],
+  );
+
+  Future<List<PantryItem>> updateItemExpiry(String id, DateTime expiresAt) =>
+      _mutate(
+        (items) => [
+          for (final item in items)
+            if (item.id == id)
+              item.copyWith(expiresAt: expiresAt, expiryEstimated: false)
+            else
+              item,
+        ],
+      );
 
   Future<List<PantryItem>> checkAndNotifyExpiringSoon() async {
     final current = await fetchPantryItems();
@@ -208,4 +449,3 @@ class PantryRepository {
     return expiring;
   }
 }
-

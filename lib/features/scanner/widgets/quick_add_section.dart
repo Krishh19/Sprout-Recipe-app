@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../design/colors.dart';
 import '../../../design/components/sprout_bouncy_tap.dart';
 import '../../../design/radii.dart';
@@ -8,10 +9,7 @@ import '../../../design/typography.dart';
 class QuickAddSection extends StatefulWidget {
   final ValueChanged<List<String>> onSelectPreset;
 
-  const QuickAddSection({
-    super.key,
-    required this.onSelectPreset,
-  });
+  const QuickAddSection({super.key, required this.onSelectPreset});
 
   @override
   State<QuickAddSection> createState() => _QuickAddSectionState();
@@ -23,22 +21,22 @@ class _QuickAddSectionState extends State<QuickAddSection> {
   final List<_PresetItem> _presets = const [
     _PresetItem(
       label: 'Fresh Produce',
-      iconAsset: 'assets/ingredients/tomato.png',
+      iconAsset: 'assets/ingredients/tomato.webp',
       ingredients: ['tomato', 'onion', 'garlic', 'spinach', 'carrot'],
     ),
     _PresetItem(
       label: 'Pantry Items',
-      iconAsset: 'assets/ingredients/potato.png',
+      iconAsset: 'assets/ingredients/potato.webp',
       ingredients: ['potato', 'pulses', 'rice', 'jeera', 'turmeric'],
     ),
     _PresetItem(
       label: 'Dairy',
-      iconAsset: 'assets/ingredients/cream.png',
+      iconAsset: 'assets/ingredients/cream.webp',
       ingredients: ['paneer', 'cheese', 'butter', 'cream'],
     ),
     _PresetItem(
       label: 'Herbs & Spices',
-      iconAsset: 'assets/ingredients/coriander.png',
+      iconAsset: 'assets/ingredients/coriander.webp',
       ingredients: ['coriander', 'ginger', 'green chillies', 'mint'],
     ),
   ];
@@ -76,10 +74,8 @@ class _QuickAddSectionState extends State<QuickAddSection> {
             children: [
               Text(
                 'Or try a quick add',
-                style: SproutTypography.h3(color: SproutColors.primaryInk).copyWith(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: SproutTypography.h3(color: SproutColors.primaryInk)
+                    .copyWith(fontSize: 16, fontWeight: FontWeight.w700),
               ),
               const SizedBox(width: 4),
               Image.asset(
@@ -165,15 +161,18 @@ class _QuickAddSectionState extends State<QuickAddSection> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Image.asset(
-                preset.iconAsset,
-                width: 19,
-                height: 19,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const Icon(
-                  Icons.local_florist_rounded,
-                  size: 15,
-                  color: SproutColors.sproutGreen,
+              Transform.scale(
+                scale: 2,
+                child: Image.asset(
+                  preset.iconAsset,
+                  width: 19,
+                  height: 19,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(
+                    Icons.local_florist_rounded,
+                    size: 15,
+                    color: SproutColors.sproutGreen,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),

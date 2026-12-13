@@ -11,6 +11,7 @@ class PantryItem {
   final DateTime addedAt;
   final DateTime? expiresAt;
   final String quantity;
+  final bool expiryEstimated;
 
   const PantryItem({
     required this.id,
@@ -19,6 +20,7 @@ class PantryItem {
     required this.addedAt,
     this.expiresAt,
     this.quantity = '1 item',
+    this.expiryEstimated = true,
   });
 
   int get daysRemaining {
@@ -44,6 +46,7 @@ class PantryItem {
         'addedAt': addedAt.toIso8601String(),
         'expiresAt': expiresAt?.toIso8601String(),
         'quantity': quantity,
+        'expiryEstimated': expiryEstimated,
       };
 
   factory PantryItem.fromJson(Map<String, dynamic> json) {
@@ -58,6 +61,7 @@ class PantryItem {
           ? DateTime.tryParse(json['expiresAt'] as String)
           : null,
       quantity: json['quantity'] as String? ?? '1 item',
+      expiryEstimated: json['expiryEstimated'] as bool? ?? true,
     );
   }
 
@@ -66,6 +70,7 @@ class PantryItem {
     String? category,
     DateTime? expiresAt,
     String? quantity,
+    bool? expiryEstimated,
   }) {
     return PantryItem(
       id: id,
@@ -74,6 +79,7 @@ class PantryItem {
       addedAt: addedAt,
       expiresAt: expiresAt ?? this.expiresAt,
       quantity: quantity ?? this.quantity,
+      expiryEstimated: expiryEstimated ?? this.expiryEstimated,
     );
   }
 }

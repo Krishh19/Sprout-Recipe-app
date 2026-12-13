@@ -160,6 +160,15 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    // Require a real user session, including Supabase anonymous sign-ins.
+    const authorization = req.headers.get("Authorization") ?? "";
+    const user = authorization.startsWith("Bearer ") && await fetch(
+      Deno.env.get("SUPABASE_URL") + "/auth/v1/user",
+      { headers: { Authorization: authorization, apikey: Deno.env.get("SUPABASE_ANON_KEY")! } },
+    );
+    if (!user || !user.ok || !(await user.json()).id) {
+      return Response.json({ error: "Sign in required" }, { status: 401, headers: corsHeaders });
+    }
     const groqKey = Deno.env.get("GROQ_API_KEY")?.trim() || "";
     const geminiKey = Deno.env.get("GEMINI_API_KEY")?.trim() || "";
     const groqModel = Deno.env.get("GROQ_MODEL") || "qwen/qwen3.8-27b";
@@ -678,7 +687,7 @@ Instructions:
     );
   } catch (err) {
     return new Response(
-      JSON.stringify({ error: (err as Error).message || "Internal server error" }),
+      JSON.stringify({ error: "Internal server error" }),
       {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

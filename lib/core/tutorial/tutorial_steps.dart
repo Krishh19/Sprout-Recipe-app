@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:showcaseview/showcaseview.dart';
+
 import '../../design/radii.dart';
 import '../../design/sprout_assets.dart';
 import 'sprout_coach_mark.dart';
@@ -41,8 +42,7 @@ class MainTourSteps {
       TutorialStepDefinition(
         key: targets.scannerKey,
         title: 'Scan your food 📸',
-        description:
-            "Tap the magic lens to photograph kitchen ingredients or barcodes. Sprout immediately tells you what you can make.",
+        description: "Photograph your ingredients or scan a barcode to add food to your pantry.",
         stepIndex: 0,
         totalSteps: totalCount,
         // Step 1 targets the "Scan your ingredients" card — rounded rect,
@@ -55,8 +55,7 @@ class MainTourSteps {
       TutorialStepDefinition(
         key: targets.searchKey,
         title: 'Discover recipes 🔎',
-        description:
-            "Search thousands of chef-crafted recipes, or filter by cooking time, dietary pattern, and favorite cuisines.",
+        description: "Search thousands of chef-crafted recipes, or filter by cooking time, dietary pattern, and favorite cuisines.",
         stepIndex: 1,
         totalSteps: totalCount,
         shapeBorder: const RoundedRectangleBorder(
@@ -67,8 +66,7 @@ class MainTourSteps {
       TutorialStepDefinition(
         key: targets.pantryKey,
         title: 'Cook with what you have 🥗',
-        description:
-            "Sprout keeps track of ingredients in your pantry and automatically ranks delicious recipes you can cook with zero food waste.",
+        description: "Tap a picture or type a list separated by commas. Choose Ready now to see recipes with no missing ingredients.",
         stepIndex: 2,
         totalSteps: totalCount,
         shapeBorder: const RoundedRectangleBorder(
@@ -79,8 +77,7 @@ class MainTourSteps {
       TutorialStepDefinition(
         key: targets.savedKey,
         title: 'Save & Plan 🛒',
-        description:
-            "Bookmark your favorite meals into custom collections and generate interactive grocery lists with one tap.",
+        description: "Bookmark your favorite meals into custom collections and generate interactive grocery lists with one tap.",
         stepIndex: 3,
         totalSteps: totalCount,
         shapeBorder: const RoundedRectangleBorder(
@@ -91,8 +88,7 @@ class MainTourSteps {
       TutorialStepDefinition(
         key: targets.profileKey,
         title: 'Make it yours 🌱',
-        description:
-            "Tailor dietary preferences, review completed recipes in your cook history, and personalize your kitchen rhythm.",
+        description: "Tailor dietary preferences, review completed recipes in your cook history, and personalize your kitchen rhythm.",
         stepIndex: 4,
         totalSteps: totalCount,
         shapeBorder: const RoundedRectangleBorder(
@@ -116,11 +112,7 @@ class SproutShowcase extends ConsumerWidget {
   final TutorialStepDefinition step;
   final Widget child;
 
-  const SproutShowcase({
-    super.key,
-    required this.step,
-    required this.child,
-  });
+  const SproutShowcase({super.key, required this.step, required this.child});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

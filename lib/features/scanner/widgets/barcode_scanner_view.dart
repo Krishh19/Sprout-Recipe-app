@@ -9,13 +9,16 @@ import 'scanned_product_sheet.dart';
 import 'sprout_scanner_overlay.dart';
 
 class BarcodeScannerView extends StatefulWidget {
-  const BarcodeScannerView({super.key});
+  final bool isActive;
+
+  const BarcodeScannerView({super.key, this.isActive = true});
 
   @override
   State<BarcodeScannerView> createState() => _BarcodeScannerViewState();
 }
 
-class _BarcodeScannerViewState extends State<BarcodeScannerView> {
+class _BarcodeScannerViewState extends State<BarcodeScannerView>
+    with WidgetsBindingObserver {
   final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,
@@ -27,7 +30,44 @@ class _BarcodeScannerViewState extends State<BarcodeScannerView> {
   String? _lastScannedBarcode;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didUpdateWidget(covariant BarcodeScannerView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      _syncCameraLifecycle(widget.isActive);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!widget.isActive) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _syncCameraLifecycle(false);
+    } else if (state == AppLifecycleState.resumed) {
+      _syncCameraLifecycle(true);
+    }
+  }
+
+  Future<void> _syncCameraLifecycle(bool active) async {
+    try {
+      if (active) {
+        await _controller.start();
+      } else {
+        await _controller.stop();
+      }
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }

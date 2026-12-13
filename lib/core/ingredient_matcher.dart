@@ -54,18 +54,8 @@ class IngredientMatcher {
       'mustard oil',
       'castor oil',
     },
-    'corn': {
-      'popcorn',
-      'peppercorn',
-      'cornstarch',
-      'cornflour',
-      'corn syrup',
-    },
-    'bean': {
-      'coffee bean',
-      'vanilla bean',
-      'jelly bean',
-    },
+    'corn': {'popcorn', 'peppercorn', 'cornstarch', 'cornflour', 'corn syrup'},
+    'bean': {'coffee bean', 'vanilla bean', 'jelly bean'},
     'nut': {
       'peanut',
       'walnut',
@@ -75,9 +65,7 @@ class IngredientMatcher {
       'doughnut',
       'butternut',
     },
-    'egg': {
-      'eggplant',
-    },
+    'egg': {'eggplant'},
   };
 
   /// Common adjectives, descriptors, and quantity units to strip for clean comparison
@@ -96,7 +84,8 @@ class IngredientMatcher {
         .replaceAll(RegExp(r'[^a-z\s]'), ' ')
         .replaceAll(_descriptorRegex, ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+        .trim()
+        .replaceAllMapped(RegExp(r'\b(tomato|potato)es\b'), (m) => m[1]!);
   }
 
   /// Determines whether a scanned/user item matches a recipe ingredient
@@ -116,7 +105,9 @@ class IngredientMatcher {
     final exclusions = _compoundExclusions[normUser];
     if (exclusions != null) {
       final rawRecipeLower = recipeIngredient.toLowerCase();
-      if (exclusions.any((comp) => normRecipe.contains(comp) || rawRecipeLower.contains(comp))) {
+      if (exclusions.any(
+        (comp) => normRecipe.contains(comp) || rawRecipeLower.contains(comp),
+      )) {
         return false;
       }
     }
@@ -140,7 +131,10 @@ class IngredientMatcher {
     // Plural/singular normalization
     if (normUser.endsWith('s') && normUser.length > 3) {
       final singular = normUser.substring(0, normUser.length - 1);
-      if (RegExp(r'\b' + RegExp.escape(singular) + r'\b', caseSensitive: false).hasMatch(normRecipe)) {
+      if (RegExp(
+        r'\b' + RegExp.escape(singular) + r'\b',
+        caseSensitive: false,
+      ).hasMatch(normRecipe)) {
         return true;
       }
     }

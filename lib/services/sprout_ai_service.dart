@@ -176,4 +176,41 @@ class SproutAiService {
     }
     return null;
   }
+
+  /// Sends a real-time conversational culinary question to Chef Sprout
+  /// via the Supabase Edge Function 'sprout-ai' ('chat' task).
+  Future<String?> askChefSprout({
+    required List<Map<String, String>> messages,
+    double temperature = 0.5,
+    int maxTokens = 160,
+  }) async {
+    final client = _client;
+    if (client == null) return null;
+
+    try {
+      final response = await client.functions.invoke(
+        'sprout-ai',
+        body: {
+          'task': 'chat',
+          'data': {
+            'messages': messages,
+            'temperature': temperature,
+            'json_mode': false,
+            'max_tokens': maxTokens,
+          },
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      final data = response.data;
+      if (data is Map<String, dynamic> && data['success'] == true) {
+        final content = data['content']?.toString().trim();
+        if (content != null && content.isNotEmpty) {
+          return content;
+        }
+      }
+    } catch (e) {
+      debugPrint('SproutAiService.askChefSprout edge function warning: $e');
+    }
+    return null;
+  }
 }

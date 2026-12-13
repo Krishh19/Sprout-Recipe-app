@@ -18,6 +18,18 @@ class MealPlanItem {
   final Recipe recipe;
   final String? note;
   final DateTime createdAt;
+  final DateTime? plannedDate;
+  final int? servings;
+
+  static DateTime weekStart(DateTime date) =>
+      DateTime(date.year, date.month, date.day - date.weekday + 1);
+
+  DateTime get date {
+    final saved = plannedDate;
+    if (saved != null) return DateTime(saved.year, saved.month, saved.day);
+    final monday = weekStart(createdAt);
+    return DateTime(monday.year, monday.month, monday.day + dayOfWeek - 1);
+  }
 
   const MealPlanItem({
     required this.id,
@@ -26,6 +38,8 @@ class MealPlanItem {
     required this.recipe,
     this.note,
     required this.createdAt,
+    this.plannedDate,
+    this.servings,
   });
 
   Map<String, dynamic> toJson() {
@@ -36,6 +50,8 @@ class MealPlanItem {
       'recipe': recipe.toJson(),
       'note': note,
       'created_at': createdAt.toIso8601String(),
+      'planned_date': plannedDate?.toIso8601String(),
+      'servings': servings,
     };
   }
 
@@ -49,6 +65,8 @@ class MealPlanItem {
       ),
       recipe: Recipe.fromJson(Map<String, dynamic>.from(json['recipe'] as Map)),
       note: json['note'] as String?,
+      plannedDate: DateTime.tryParse(json['planned_date']?.toString() ?? ''),
+      servings: (json['servings'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
           DateTime.now(),
     );
@@ -61,6 +79,8 @@ class MealPlanItem {
     Recipe? recipe,
     String? note,
     DateTime? createdAt,
+    DateTime? plannedDate,
+    int? servings,
   }) {
     return MealPlanItem(
       id: id ?? this.id,
@@ -69,6 +89,8 @@ class MealPlanItem {
       recipe: recipe ?? this.recipe,
       note: note ?? this.note,
       createdAt: createdAt ?? this.createdAt,
+      plannedDate: plannedDate ?? this.plannedDate,
+      servings: servings ?? this.servings,
     );
   }
 }

@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
+
 import '../../models/recipe.dart';
 import '../colors.dart';
-import '../radii.dart';
+import '../motion.dart';
+import '../theme.dart';
 import '../typography.dart';
 import 'sprout_diet_badge.dart';
+import 'sprout_illustration.dart';
 import 'sprout_recipe_image.dart';
 
 class SproutRecipeRow extends StatelessWidget {
   final Recipe recipe;
-  final VoidCallback? onTap;
-  final VoidCallback? onFavoriteToggle;
-
+  final VoidCallback? onTap, onFavoriteToggle;
   const SproutRecipeRow({
     super.key,
     required this.recipe,
@@ -20,165 +21,140 @@ class SproutRecipeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12.0),
-      decoration: BoxDecoration(
-        color: SproutColors.surface,
-        borderRadius: SproutRadii.card,
-        border: Border.all(
-          color: SproutColors.sage.withValues(alpha: 0.18),
-          width: 1.0,
-        ),
-      ),
+    final palette = context.sproutColors;
+    final ready = recipe.missingIngredients.isEmpty;
+    final size = MediaQuery.sizeOf(context).width < 360 ? 70.0 : 90.0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: Colors.transparent,
+        color: palette.surface,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: palette.border),
+          borderRadius: BorderRadius.circular(23),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: SproutRadii.card,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(12.0),
+            padding: const EdgeInsets.fromLTRB(10, 10, 2, 10),
             child: Row(
               children: [
-                // Thumbnail
-                Hero(
-                  tag: 'recipe_image_${recipe.id}',
-                  flightShuttleBuilder: (flightContext, animation, flightDirection, fromHeroContext, toHeroContext) {
-                    return AnimatedBuilder(
-                      animation: animation,
-                      builder: (context, child) {
-                        return ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            flightDirection == HeroFlightDirection.push
-                                ? (1.0 - animation.value) * 16.0
-                                : animation.value * 16.0,
-                          ),
-                          child: toHeroContext.widget,
-                        );
-                      },
-                    );
-                  },
-                  child: ClipRRect(
-                    borderRadius: SproutRadii.borderMd,
-                    child: SizedBox(
-                      width: 80,
-                      height: 80,
-                      child: _buildThumbnail(),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Hero(
+                      tag: 'recipe_image_${recipe.id}',
+                      child: SproutRecipeImage(
+                        imageUrl: recipe.imageUrl,
+                        title: recipe.title,
+                        cuisine: recipe.cuisine,
+                        width: size,
+                        height: size,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
                     ),
-                  ),
+                    if (recipe.matchedIngredients.isNotEmpty)
+                      Positioned(
+                        bottom: -4,
+                        right: -5,
+                        child: _MatchDial(recipe.matchPercentage),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 14),
-
-                // Details
+                const SizedBox(width: 15),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (recipe.matchPercentage > 0) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      if (recipe.matchedIngredients.isNotEmpty) ...[
+                        DecoratedBox(
                           decoration: BoxDecoration(
-                            color: SproutColors.sproutGreen.withValues(alpha: 0.12),
+                            color: (ready ? SproutTint.mint : SproutTint.mango)
+                                .of(context),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Text(
-                            '${recipe.matchPercentage.toInt()}% MATCH',
-                            style: SproutTypography.caption(
-                              color: SproutColors.sproutGreen,
-                              fontWeight: FontWeight.w700,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              ready
+                                  ? 'Ready to cook'
+                                  : '${recipe.missingIngredients.length} missing',
+                              style: SproutTypography.caption(
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 5),
                       ],
                       Text(
-                        recipe.title,
+                        recipe.displayTitle,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: SproutTypography.h3().copyWith(
-                          fontSize: 16,
-                          height: 1.25,
-                        ),
+                        style: SproutTypography.h3(color: palette.textPrimary)
+                            .copyWith(
+                              fontSize: 17,
+                              height: 1.16,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                       const SizedBox(height: 6),
                       Row(
                         children: [
                           SproutDietBadge(diet: recipe.diet, size: 12),
-                          const SizedBox(width: 5),
-                          Icon(
-                            Icons.schedule_rounded,
-                            size: 13,
-                            color: SproutColors.secondaryInk,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            recipe.totalTimeMins > 0
-                                ? '${recipe.totalTimeMins} min'
-                                : '20-25 min',
-                            style: SproutTypography.small(),
-                          ),
-                          const SizedBox(width: 6),
-                          Text('·', style: SproutTypography.smallBold()),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              recipe.cuisine,
+                              '${recipe.totalTimeMins} min · ${recipe.cuisine}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: SproutTypography.small(),
-                            ),
-                          ),
-                          if (recipe.rating != null) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.star_rounded, size: 13, color: Colors.amber),
-                            const SizedBox(width: 2),
-                            Text(
-                              recipe.rating!.toStringAsFixed(1),
-                              style: SproutTypography.smallBold(),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (recipe.missingIngredients.isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.auto_awesome_rounded,
-                              size: 11,
-                              color: SproutColors.sproutGreen,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                'Missing: ${recipe.missingIngredients.take(2).join(', ')}${recipe.missingIngredients.length > 2 ? ' +${recipe.missingIngredients.length - 2}' : ''} · Swaps ready',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: SproutTypography.caption(
-                                  color: SproutColors.secondaryInk,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              style: SproutTypography.small(
+                                color: palette.textSecondary,
                               ),
                             ),
-                          ],
+                          ),
+                        ],
+                      ),
+                      if (!ready) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Need ${recipe.missingIngredients.join(', ')}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: SproutTypography.caption(
+                            color: palette.textSecondary,
+                          ),
                         ),
                       ],
                     ],
                   ),
                 ),
-
-                // Trailing Favorite or Arrow
-                IconButton(
-                  onPressed: onFavoriteToggle,
-                  icon: Icon(
-                    recipe.isSaved
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    color: recipe.isSaved
-                        ? SproutColors.tomato
-                        : SproutColors.secondaryInk,
-                    size: 20,
+                if (onFavoriteToggle != null)
+                  IconButton(
+                    tooltip: recipe.isSaved ? 'Unsave recipe' : 'Save recipe',
+                    onPressed: onFavoriteToggle,
+                    icon: AnimatedSwitcher(
+                      duration: SproutMotion.scaled(
+                        context,
+                        SproutMotion.medium,
+                      ),
+                      transitionBuilder: (child, animation) =>
+                          ScaleTransition(scale: animation, child: child),
+                      child: Icon(
+                        recipe.isSaved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        key: ValueKey(recipe.isSaved),
+                        color: recipe.isSaved
+                            ? SproutColors.tomato
+                            : palette.accent,
+                      ),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -186,15 +162,50 @@ class SproutRecipeRow extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildThumbnail() {
-    return SproutRecipeImage(
-      imageUrl: recipe.imageUrl,
-      cuisine: recipe.cuisine,
-      title: recipe.title,
-      width: 80,
-      height: 80,
-      borderRadius: SproutRadii.borderMd,
+class _MatchDial extends StatelessWidget {
+  final double percentage;
+  const _MatchDial(this.percentage);
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.sproutColors;
+    return Semantics(
+      label: '${percentage.round()}% ingredient match',
+      child: Container(
+        width: 40,
+        height: 40,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          shape: BoxShape.circle,
+        ),
+        child: TweenAnimationBuilder<double>(
+          duration: SproutMotion.scaled(context, SproutMotion.reveal),
+          curve: SproutMotion.entrance,
+          tween: Tween(begin: 0, end: percentage.clamp(0, 100).toDouble()),
+          builder: (_, v, child) => Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  value: v / 100,
+                  backgroundColor: colors.border,
+                  color: colors.accent,
+                  strokeCap: StrokeCap.round,
+                ),
+              ),
+              FittedBox(
+                child: Text(
+                  '${v.round()}%',
+                  style: SproutTypography.smallBold().copyWith(fontSize: 10),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

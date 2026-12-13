@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/groceries"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:padding="8dp" android:background="@drawable/grocery_surface">
+    <TextView android:id="@+id/shopping_label" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center" android:text="Shopping list" android:textSize="14sp"
+        android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:textColor="#133F30" android:background="@android:color/transparent"/>
+    <TextView android:id="@+id/remaining" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center" android:text="Open list" android:textSize="18sp"
+        android:maxLines="1" android:ellipsize="end" android:textStyle="bold" android:textColor="#133F30" android:background="@android:color/transparent"/>
+</LinearLayout>

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../design/colors.dart';
@@ -10,7 +12,7 @@ import '../../../design/typography.dart';
 class ScannedIngredientsSheet extends StatefulWidget {
   final List<String> initialIngredients;
   final Uint8List? capturedImageBytes;
-  final ValueChanged<List<String>> onConfirm;
+  final FutureOr<void> Function(List<String>) onConfirm;
 
   const ScannedIngredientsSheet({
     super.key,
@@ -23,7 +25,7 @@ class ScannedIngredientsSheet extends StatefulWidget {
     BuildContext context, {
     required List<String> detectedIngredients,
     Uint8List? capturedImageBytes,
-    required ValueChanged<List<String>> onConfirm,
+    required FutureOr<void> Function(List<String>) onConfirm,
   }) {
     HapticFeedback.mediumImpact();
     return showModalBottomSheet(
@@ -47,6 +49,7 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
   late List<String> _ingredients;
   final TextEditingController _addController = TextEditingController();
   bool _isAddingCustom = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -407,12 +410,20 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                 label: _selectedItems.isEmpty
                     ? 'Select at least 1 item'
                     : 'Add ${_selectedItems.length} ${_selectedItems.length == 1 ? "Item" : "Items"} to Kitchen 🍳',
-                onPressed: _selectedItems.isEmpty
+                onPressed: _selectedItems.isEmpty || _isSaving
                     ? null
-                    : () {
-                        HapticFeedback.mediumImpact();
-                        Navigator.of(context).pop();
-                        widget.onConfirm(_selectedItems.toList());
+                    : () async {
+                        setState(() => _isSaving = true);
+                        try {
+                          await widget.onConfirm(_selectedItems.toList());
+                          if (context.mounted) Navigator.of(context).pop();
+                        } catch (_) {
+                          if (!context.mounted) return;
+                          setState(() => _isSaving = false);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Could not save ingredients. Try again.')),
+                          );
+                        }
                       },
                 height: 52,
                 width: double.infinity,

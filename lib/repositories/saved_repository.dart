@@ -1,3 +1,4 @@
+import '../models/nutrition_info.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,11 +11,16 @@ class SavedRepository {
   static const String _offlineSavedKey = 'sprout_offline_saved_recipes';
   static const String _offlineHistoryKey = 'sprout_offline_cook_history';
   static const String _offlineCollectionsKey = 'sprout_offline_collections';
+  static const String _deletedIdsKey = 'sprout_deleted_saved_ids';
+  static const String _pendingUpsertIdsKey = 'sprout_pending_upsert_saved_ids';
 
-  // Toggle favorite recipe
+  // Toggle favorite recipe with tombstone tracking so offline deletions
+  // are never resurrected on next online sync.
   Future<bool> toggleFavorite(Recipe recipe) async {
     final prefs = await SharedPreferences.getInstance();
     final savedJsonList = prefs.getStringList(_offlineSavedKey) ?? [];
+    final deletedIds = (prefs.getStringList(_deletedIdsKey) ?? []).toSet();
+    final pendingUpserts = (prefs.getStringList(_pendingUpsertIdsKey) ?? []).toSet();
 
     final existingIndex = savedJsonList.indexWhere((item) {
       try {
@@ -29,13 +35,19 @@ class SavedRepository {
 
     if (isCurrentlySaved) {
       savedJsonList.removeAt(existingIndex);
+      deletedIds.add(recipe.id);
+      pendingUpserts.remove(recipe.id);
     } else {
       savedJsonList.add(jsonEncode(recipe.copyWith(isSaved: true).toJson()));
+      deletedIds.remove(recipe.id);
+      pendingUpserts.add(recipe.id);
     }
 
     await prefs.setStringList(_offlineSavedKey, savedJsonList);
+    await prefs.setStringList(_deletedIdsKey, deletedIds.toList());
+    await prefs.setStringList(_pendingUpsertIdsKey, pendingUpserts.toList());
 
-    // Sync with Supabase if online
+    // Sync with Supabase if online; pending queues flush on next fetch if offline
     try {
       final user = SupabaseService.client.auth.currentUser;
       if (user != null) {
@@ -45,11 +57,15 @@ class SavedRepository {
               .delete()
               .eq('user_id', user.id)
               .eq('recipe_id', recipe.id);
+          deletedIds.remove(recipe.id);
+          await prefs.setStringList(_deletedIdsKey, deletedIds.toList());
         } else {
           await SupabaseService.client.from('saved_recipes').upsert({
             'user_id': user.id,
             'recipe_id': recipe.id,
           });
+          pendingUpserts.remove(recipe.id);
+          await prefs.setStringList(_pendingUpsertIdsKey, pendingUpserts.toList());
         }
       }
     } catch (e) {
@@ -59,22 +75,50 @@ class SavedRepository {
     return !isCurrentlySaved;
   }
 
-  // Fetch all saved recipes
+  // Fetch all saved recipes, flushing any queued offline deletes/saves first
   Future<List<Recipe>> fetchSavedRecipes() async {
     final prefs = await SharedPreferences.getInstance();
     final savedJsonList = prefs.getStringList(_offlineSavedKey) ?? [];
+    final deletedIds = (prefs.getStringList(_deletedIdsKey) ?? []).toSet();
+    final pendingUpserts = (prefs.getStringList(_pendingUpsertIdsKey) ?? []).toSet();
 
     List<Recipe> localRecipes = [];
     for (var str in savedJsonList) {
       try {
-        localRecipes.add(Recipe.fromJson(jsonDecode(str), isSaved: true));
+        final recipe = Recipe.fromJson(jsonDecode(str), isSaved: true);
+        if (!deletedIds.contains(recipe.id)) {
+          localRecipes.add(recipe);
+        }
       } catch (_) {}
     }
 
-    // Try merging with Supabase
+    // Flush pending sync queue & merge with Supabase
     try {
       final user = SupabaseService.client.auth.currentUser;
       if (user != null) {
+        if (deletedIds.isNotEmpty) {
+          for (final id in deletedIds.toList()) {
+            await SupabaseService.client
+                .from('saved_recipes')
+                .delete()
+                .eq('user_id', user.id)
+                .eq('recipe_id', id);
+            deletedIds.remove(id);
+          }
+          await prefs.setStringList(_deletedIdsKey, deletedIds.toList());
+        }
+
+        if (pendingUpserts.isNotEmpty) {
+          for (final id in pendingUpserts.toList()) {
+            await SupabaseService.client.from('saved_recipes').upsert({
+              'user_id': user.id,
+              'recipe_id': id,
+            });
+            pendingUpserts.remove(id);
+          }
+          await prefs.setStringList(_pendingUpsertIdsKey, pendingUpserts.toList());
+        }
+
         final res = await SupabaseService.client
             .from('saved_recipes')
             .select('recipes (*)')
@@ -85,9 +129,10 @@ class SavedRepository {
               .map((e) => Recipe.fromJson(e['recipes'], isSaved: true))
               .toList();
 
-          // Merge without duplicates
+          // Merge without duplicates or tombstoned deletions
           for (var r in cloudRecipes) {
-            if (!localRecipes.any((l) => l.id == r.id)) {
+            if (!deletedIds.contains(r.id) &&
+                !localRecipes.any((l) => l.id == r.id)) {
               localRecipes.add(r);
             }
           }
@@ -101,7 +146,12 @@ class SavedRepository {
   }
 
   // Record completed cooking session
-  Future<CookHistoryItem> recordCookHistory(Recipe recipe, {int rating = 0, String difficulty = ''}) async {
+  Future<CookHistoryItem> recordCookHistory(Recipe recipe, {
+    int rating = 0,
+    String difficulty = '',
+    NutritionInfo? nutritionPerServing,
+    int? portions,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final history = prefs.getStringList(_offlineHistoryKey) ?? [];
 
@@ -115,6 +165,8 @@ class SavedRepository {
       cookedAt: DateTime.now(),
       rating: rating,
       difficulty: difficulty,
+      nutritionPerServing: nutritionPerServing,
+      portions: portions,
     );
 
     history.insert(0, jsonEncode(item.toJson()));

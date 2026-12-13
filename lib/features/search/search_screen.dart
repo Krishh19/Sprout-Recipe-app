@@ -1,8 +1,12 @@
+import '../../design/components/sprout_recipe_row.dart';
+import '../../design/components/sprout_illustration.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:google_fonts/google_fonts.dart';
+
 import '../../design/colors.dart';
 import '../../design/components/sprout_empty_state.dart';
 import '../../design/components/sprout_filter_chip.dart';
@@ -17,7 +21,10 @@ import '../../design/spacing.dart';
 import '../../design/sprout_assets.dart';
 import '../../design/sprout_haptics.dart';
 import '../../design/typography.dart';
+import '../../core/ingredient_matcher.dart';
+import '../../core/dietary_restrictions.dart';
 import '../../models/recipe.dart';
+import '../../repositories/nutrition_service.dart';
 import '../../providers/app_providers.dart';
 import '../../repositories/recipe_repository.dart';
 import '../../services/sprout_voice_search_service.dart';
@@ -41,11 +48,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Timer? _debounce;
   List<Recipe> _results = [];
-  List<Recipe> _recommendedRecipes = RecipeRepository.fallbackRecipes.take(4).toList();
+  List<Recipe> _recommendedRecipes = RecipeRepository.fallbackRecipes
+      .take(4)
+      .toList();
   bool _isLoading = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
-  int _currentPage = 0;
+  int _nextPage = 0;
+  int _searchRequest = 0;
+  int _picksRequest = 0;
+  bool _expandPicks = false;
+  bool _searchFailed = false;
   static const int _pageSize = 20;
 
   // Voice Search state
@@ -54,13 +67,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   // 1. Quick Chips: Discovery shortcuts (strictly 6 common one-tap user intents)
   String? _selectedQuickFilter;
-  final List<Map<String, String>> _quickFilters = const [
-    {'label': 'All', 'emoji': '✨'},
-    {'label': 'Indian', 'emoji': '🍛'},
-    {'label': 'Quick', 'emoji': '⚡'},
-    {'label': 'High Protein', 'emoji': '💪'},
-    {'label': 'Healthy', 'emoji': '🌿'},
-    {'label': 'Vegetarian', 'emoji': '🥬'},
+  static const _quickFilters = [
+    'All',
+    'Indian',
+    'Quick',
+    'High Protein',
+    'Healthy',
+    'Vegetarian',
   ];
 
   // 2. Advanced Filters (Refine results sheet)
@@ -124,7 +137,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void didUpdateWidget(SearchScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialQuery != null && widget.initialQuery != oldWidget.initialQuery) {
+    if (widget.initialQuery != null &&
+        widget.initialQuery != oldWidget.initialQuery) {
       _searchController.text = widget.initialQuery!;
       _selectedQuickFilter = null;
       _performSearch();
@@ -144,19 +158,35 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Future<void> _loadRecommendedRecipes() async {
+    final request = ++_picksRequest;
     try {
       final repo = ref.read(recipeRepositoryProvider);
-      final trending = await repo.fetchTrendingRecipes(limit: 6);
-      if (mounted) {
+      final preferences = ref.read(preferencesProvider);
+      final diet = preferredDietCode(preferences);
+      final restrictions = DietaryRestriction.fromPreferences(preferences);
+      final trending = await repo.fetchTrendingRecipes(limit: 6, diet: diet);
+      if (mounted && request == _picksRequest) {
         setState(() {
-          _recommendedRecipes = trending;
+          _recommendedRecipes = trending
+              .where(
+                (recipe) =>
+                    !DietaryRestrictions.hasConflict(recipe, restrictions),
+              )
+              .toList();
         });
       }
     } catch (_) {}
   }
 
   void _onScroll() {
-    if (!_scrollController.hasClients || _isLoading || _isLoadingMore || !_hasMore) return;
+    if (!_scrollController.hasClients ||
+        _isLoading ||
+        _isLoadingMore ||
+        !_hasMore ||
+        _searchFailed ||
+        (_debounce?.isActive ?? false)) {
+      return;
+    }
     final threshold = _scrollController.position.maxScrollExtent - 280;
     if (_scrollController.position.pixels >= threshold) {
       _loadMore();
@@ -179,155 +209,154 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _onQueryChanged(String query) {
     _debounce?.cancel();
+    _searchRequest++;
     _debounce = Timer(const Duration(milliseconds: 350), () {
       _performSearch();
     });
   }
 
   List<String>? _getActiveDiets() {
-    final diets = <String>{};
-    final prefs = ref.read(preferencesProvider);
-    if (prefs.contains('Vegetarian')) {
-      diets.add('veg');
-    }
-    if (_selectedQuickFilter == 'Vegetarian') {
-      diets.add('veg');
-    }
-    if (_selectedDiet != null && _selectedDiet!.isNotEmpty) {
-      diets.add(_selectedDiet!);
-    }
-    return diets.isNotEmpty ? diets.toList() : null;
+    final preferences = ref.read(preferencesProvider);
+    final preferred = preferredDietCode(preferences);
+    final explicit = _selectedDiet?.isNotEmpty == true
+        ? _selectedDiet
+        : (_selectedQuickFilter == 'Vegetarian' ? 'veg' : null);
+    if (preferred == null) return explicit == null ? null : [explicit];
+    return explicit == null || explicit == preferred ? [preferred] : [];
   }
 
   Future<void> _performSearch() async {
+    _debounce?.cancel();
+    final request = ++_searchRequest;
     setState(() {
       _isLoading = true;
-      _currentPage = 0;
+      _isLoadingMore = false;
+      _searchFailed = false;
+      _nextPage = 0;
       _hasMore = true;
+      _results = [];
     });
-
-    final repo = ref.read(recipeRepositoryProvider);
-    final isQuick = _selectedQuickFilter == 'Quick';
-    final isIndian = _selectedQuickFilter == 'Indian';
-    final isHighProtein = _selectedQuickFilter == 'High Protein';
-    final isHealthy = _selectedQuickFilter == 'Healthy';
-
-    final effectiveMaxTime = isQuick ? 25 : _selectedMaxTime;
-    final effectiveCuisines = Set<String>.from(_selectedCuisines);
-    if (isIndian) {
-      effectiveCuisines.add('Indian');
-    }
-
-    final rawList = await repo.searchRecipes(
-      query: _searchController.text,
-      maxTime: effectiveMaxTime,
-      cuisine: effectiveCuisines.length == 1 ? effectiveCuisines.first : null,
-      cuisines: effectiveCuisines.toList(),
-      diets: _getActiveDiets(),
-      page: 0,
-      pageSize: _pageSize,
-    );
-
-    var list = _applyLocalFilters(
-      rawList,
-      isHighProtein: isHighProtein,
-      isHealthy: isHealthy,
-    );
-
-    if (mounted) {
-      final sortedList = List<Recipe>.from(list);
-      sortedList.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      setState(() {
-        _results = sortedList;
-        _isLoading = false;
-        _hasMore = rawList.length >= _pageSize;
-      });
-    }
-  }
-
-  List<Recipe> _applyLocalFilters(
-    List<Recipe> input, {
-    required bool isHighProtein,
-    required bool isHealthy,
-  }) {
-    const proteinKeywords = [
-      'paneer', 'dal', 'chicken', 'egg', 'besan', 'soya', 'tofu', 'chana',
-      'rajma', 'sprouts', 'fish', 'mutton', 'chickpea', 'lentil', 'moong'
-    ];
-
-    return input.where((r) {
-      if (isHighProtein) {
-        final matches = r.title.toLowerCase().contains('protein') ||
-            r.description.toLowerCase().contains('protein') ||
-            r.cleanedIngredients.any((i) => proteinKeywords.any((k) => i.toLowerCase().contains(k)));
-        if (!matches) return false;
-      }
-      if (isHealthy) {
-        final matches = r.totalTimeMins <= 45 &&
-            (r.title.toLowerCase().contains('salad') ||
-                r.title.toLowerCase().contains('spinach') ||
-                r.title.toLowerCase().contains('dal') ||
-                r.cleanedIngredients.any((i) =>
-                    i.contains('spinach') ||
-                    i.contains('sprouts') ||
-                    i.contains('cucumber') ||
-                    i.contains('karela')));
-        if (!matches) return false;
-      }
-      if (_includedIngredients.isNotEmpty) {
-        final matches = _includedIngredients.every((ing) =>
-            r.cleanedIngredients.any((ci) => ci.toLowerCase().contains(ing.toLowerCase())));
-        if (!matches) return false;
-      }
-      if (_excludedIngredients.isNotEmpty) {
-        final matches = !_excludedIngredients.any((ing) =>
-            r.cleanedIngredients.any((ci) => ci.toLowerCase().contains(ing.toLowerCase())));
-        if (!matches) return false;
-      }
-      return true;
-    }).toList();
+    await _fetchPage(request);
   }
 
   Future<void> _loadMore() async {
     if (_isLoadingMore || !_hasMore || _isLoading) return;
-    setState(() => _isLoadingMore = true);
-    final nextPage = _currentPage + 1;
+    setState(() {
+      _isLoadingMore = true;
+      _searchFailed = false;
+    });
+    await _fetchPage(_searchRequest);
+  }
+
+  Future<void> _fetchPage(int request) async {
     final repo = ref.read(recipeRepositoryProvider);
-
-    final isQuick = _selectedQuickFilter == 'Quick';
-    final isIndian = _selectedQuickFilter == 'Indian';
-    final isHighProtein = _selectedQuickFilter == 'High Protein';
-    final isHealthy = _selectedQuickFilter == 'Healthy';
-
-    final effectiveMaxTime = isQuick ? 25 : _selectedMaxTime;
-    final effectiveCuisines = Set<String>.from(_selectedCuisines);
-    if (isIndian) {
-      effectiveCuisines.add('Indian');
-    }
-
-    final rawList = await repo.searchRecipes(
-      query: _searchController.text,
-      maxTime: effectiveMaxTime,
-      cuisine: effectiveCuisines.length == 1 ? effectiveCuisines.first : null,
-      cuisines: effectiveCuisines.toList(),
-      diets: _getActiveDiets(),
-      page: nextPage,
-      pageSize: _pageSize,
+    final query = _searchController.text;
+    final quickFilter = _selectedQuickFilter;
+    final selectedTime = _selectedMaxTime;
+    final effectiveTime =
+        quickFilter == 'Quick' && (selectedTime == null || selectedTime > 25)
+        ? 25
+        : selectedTime;
+    final cuisines = {
+      ..._selectedCuisines,
+      if (quickFilter == 'Indian') 'Indian',
+    }.toList();
+    final diets = _getActiveDiets();
+    final maxCalories = _selectedMaxCalories;
+    final restrictions = DietaryRestriction.fromPreferences(
+      ref.read(preferencesProvider),
     );
+    final included = Set.of(_includedIngredients);
+    final excluded = Set.of(_excludedIngredients);
+    var page = _nextPage;
+    var hasMore = diets?.isNotEmpty ?? true;
+    final matches = <Recipe>[];
+    final seen = _results.map((recipe) => recipe.id).toSet();
 
-    final list = _applyLocalFilters(
-      rawList,
-      isHighProtein: isHighProtein,
-      isHealthy: isHealthy,
-    );
-
-    if (mounted) {
+    try {
+      // Keep pulling catalog pages until the filtered page has content
+      // or the catalog is exhausted.
+      while (hasMore && matches.isEmpty) {
+        final raw = await repo.searchRecipes(
+          query: query,
+          maxTime: effectiveTime,
+          cuisine: cuisines.length == 1 ? cuisines.first : null,
+          cuisines: cuisines,
+          diets: diets,
+          page: page,
+          pageSize: _pageSize,
+        );
+        if (!mounted || request != _searchRequest) return;
+        page++;
+        hasMore = raw.length >= _pageSize;
+        final fresh = raw.where((recipe) => seen.add(recipe.id)).toList();
+        if (fresh.isEmpty) {
+          hasMore = false;
+          break;
+        }
+        matches.addAll(
+          fresh.where((recipe) {
+            if (DietaryRestrictions.hasConflict(recipe, restrictions)) {
+              return false;
+            }
+            if (maxCalories != null || quickFilter == 'High Protein') {
+              final nutrition = NutritionService.calculateHeuristicNutrition(
+                recipe,
+              );
+              if (maxCalories != null && nutrition.calories > maxCalories) {
+                return false;
+              }
+              if (quickFilter == 'High Protein' && nutrition.proteinG < 20) {
+                return false;
+              }
+            }
+            if (quickFilter == 'Healthy' &&
+                (recipe.totalTimeMins > 45 ||
+                    !const [
+                      'salad',
+                      'spinach',
+                      'dal',
+                      'sprouts',
+                      'cucumber',
+                      'karela',
+                    ].any(
+                      (term) =>
+                          recipe.title.toLowerCase().contains(term) ||
+                          recipe.cleanedIngredients.any(
+                            (ingredient) =>
+                                ingredient.toLowerCase().contains(term),
+                          ),
+                    ))) {
+              return false;
+            }
+            bool hasIngredient(String name) => recipe.cleanedIngredients.any(
+              (ingredient) => IngredientMatcher.isMatch(
+                userItem: name,
+                recipeIngredient: ingredient,
+              ),
+            );
+            return included.every(hasIngredient) &&
+                !excluded.any(hasIngredient);
+          }),
+        );
+      }
+      if (!mounted || request != _searchRequest) return;
       setState(() {
-        _currentPage = nextPage;
-        _results.addAll(list);
-        _results.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        matches.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+        _results.addAll(matches);
+        _nextPage = page;
+        _hasMore = hasMore;
+        _isLoading = false;
         _isLoadingMore = false;
-        _hasMore = rawList.length >= _pageSize;
+      });
+    } catch (_) {
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _searchFailed = true;
+        _isLoading = false;
+        _isLoadingMore = false;
       });
     }
   }
@@ -379,8 +408,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _voiceSearch.errorMessage ??
-                'Microphone permission is required for voice search. You can also type your search.',
+            _voiceSearch.errorMessage ?? 'Microphone permission is required for voice search. You can also type your search.',
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -393,7 +421,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(_voiceSearch.errorMessage ?? 'Voice recognition failed. Please try again.'),
+          content: Text(
+            _voiceSearch.errorMessage ??
+                'Voice recognition failed. Please try again.',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -413,91 +444,124 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          final totalCount = (tempMaxTime != null ? 1 : 0) +
-              tempCuisines.length +
-              (tempDiet != null && tempDiet!.isNotEmpty ? 1 : 0) +
-              (tempCalories != null ? 1 : 0) +
-              tempIncluded.length +
-              tempExcluded.length;
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .86,
+        maxChildSize: .96,
+        minChildSize: .49,
+        snap: true,
+        snapSizes: const [.86],
+        builder: (context, scroll) => StatefulBuilder(
+          builder: (context, setSheetState) {
+            final isDark =
+                Theme.of(context).brightness == Brightness.dark ||
+                SproutColors.isDarkMode;
+            final sheetBg = isDark
+                ? SproutColors.nightSurface
+                : SproutColors.warmPaper;
+            final chipUnselectedBg = isDark
+                ? SproutColors.nightElevatedSurface
+                : Colors.white;
+            final chipSelectedBg = isDark
+                ? SproutColors.nightAccent
+                : SproutColors.forestGreen;
+            final chipSelectedText = isDark
+                ? const Color(0xFF0A1D12)
+                : Colors.white;
+            final chipBorder = isDark
+                ? const Color(0xFF284031)
+                : SproutColors.subtleBorder;
+            final headingColor = isDark
+                ? SproutColors.nightPrimaryInk
+                : SproutColors.forestGreen;
 
-          return SafeArea(
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.86,
-              ),
-              padding: EdgeInsets.fromLTRB(
-                24,
-                16,
-                24,
-                MediaQuery.of(context).viewInsets.bottom + 16,
-              ),
-              decoration: BoxDecoration(
-                color: SproutColors.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Pinned Drag Handle
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: SproutColors.sage.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+            final totalCount =
+                (tempMaxTime != null ? 1 : 0) +
+                tempCuisines.length +
+                (tempDiet != null && tempDiet!.isNotEmpty ? 1 : 0) +
+                (tempCalories != null ? 1 : 0) +
+                tempIncluded.length +
+                tempExcluded.length;
+
+            Widget section(String title, IconData icon, SproutTint tint) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 15,
+                  backgroundColor: tint.of(context),
+                  child: Icon(icon, size: 17, color: headingColor),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    title,
+                    style: SproutTypography.bodyBold(color: headingColor),
+                  ),
+                ),
+              ],
+            );
+            return SafeArea(
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.96,
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  16,
+                  24,
+                  MediaQuery.of(context).viewInsets.bottom + 16,
+                ),
+                decoration: BoxDecoration(
+                  color: sheetBg,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(28),
+                  ),
+                  border: Border(
+                    top: BorderSide(
+                      color: SproutColors.sage.withValues(alpha: 0.25),
+                      width: 1,
                     ),
                   ),
-
-                  // Pinned Header: Title, Active Badge, and Reset / Clear All Actions
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Text('Filters', style: SproutTypography.h3()),
-                          if (totalCount > 0) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: SproutColors.sproutGreen.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '$totalCount',
-                                style: SproutTypography.smallBold(color: SproutColors.sproutGreen),
-                              ),
-                            ),
-                          ],
-                        ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Pinned Drag Handle
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        decoration: BoxDecoration(
+                          color: SproutColors.sage.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
-                      Row(
+                    ),
+
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SproutTint.mint.of(context),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
                         children: [
-                          if (totalCount > 0)
-                            TextButton(
-                              onPressed: () {
-                                setSheetState(() {
-                                  tempMaxTime = null;
-                                  tempCuisines.clear();
-                                  tempDiet = null;
-                                  tempCalories = null;
-                                  tempIncluded.clear();
-                                  tempExcluded.clear();
-                                });
-                              },
-                              child: Text(
-                                'Clear All',
-                                style: SproutTypography.small(color: SproutColors.tomato),
-                              ),
+                          Icon(Icons.tune_rounded, color: headingColor),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Filters',
+                              style: SproutTypography.h3(color: headingColor),
                             ),
+                          ),
                           TextButton(
                             onPressed: () {
+                              SproutHaptics.selection();
                               setSheetState(() {
                                 tempMaxTime = null;
                                 tempCuisines.clear();
@@ -518,317 +582,441 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               _performSearch();
                               Navigator.of(ctx).pop();
                             },
-                            child: Text('Reset', style: SproutTypography.smallBold()),
+                            child: Text(
+                              'Reset',
+                              style: SproutTypography.smallBold(
+                                color: headingColor,
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
+                    ),
+                    const SizedBox(height: 18),
+                    // Scrollable Body: Cooking time, Cuisines, Diets, Calories, Ingredients
+                    Expanded(
+                      child: SingleChildScrollView(
+                        controller: scroll,
+                        physics: const ClampingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // 1. Cooking Time (Max)
+                            section(
+                              'Cooking Time (Max)',
+                              Icons.timer_outlined,
+                              SproutTint.mango,
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              children: _timeOptions.map((time) {
+                                final isSel = tempMaxTime == time;
+                                return ChoiceChip(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 3,
+                                  ),
+                                  labelPadding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                  ),
+                                  label: Text('≤ $time min'),
+                                  selected: isSel,
+                                  showCheckmark: false,
+                                  selectedColor: chipSelectedBg,
+                                  visualDensity: VisualDensity.compact,
+                                  labelStyle: TextStyle(
+                                    fontSize: 13,
+                                    color: isSel
+                                        ? chipSelectedText
+                                        : SproutColors.primaryInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  backgroundColor: chipUnselectedBg,
+                                  side: BorderSide(
+                                    color: isSel ? chipSelectedBg : chipBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  onSelected: (selected) {
+                                    SproutHaptics.selection();
+                                    setSheetState(() {
+                                      tempMaxTime = selected ? time : null;
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 20),
 
-                  // Scrollable Body: Cooking time, Cuisines, Diets, Calories, Ingredients
-                  Expanded(
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 1. Cooking Time (Max)
-                          Text('Cooking Time (Max)', style: SproutTypography.bodyBold()),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _timeOptions.map((time) {
-                              final isSel = tempMaxTime == time;
-                              return ChoiceChip(
-                                label: Text('≤ $time min'),
-                                selected: isSel,
-                                selectedColor: SproutColors.sproutGreen,
-                                labelStyle: TextStyle(
-                                  color: isSel ? Colors.white : SproutColors.primaryInk,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                backgroundColor: SproutColors.canvas,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: SproutRadii.borderPill,
-                                ),
-                                onSelected: (selected) {
-                                  setSheetState(() {
-                                    tempMaxTime = selected ? time : null;
-                                  });
-                                },
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 20),
+                            // 2. Dietary Preference
+                            section(
+                              'Dietary Preference',
+                              Icons.eco_outlined,
+                              SproutTint.mint,
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              children: _dietOptions.map((diet) {
+                                final isSel = (tempDiet ?? '') == diet['value'];
+                                return ChoiceChip(
+                                  label: Text(diet['label']!),
+                                  selected: isSel,
+                                  showCheckmark: false,
+                                  selectedColor: chipSelectedBg,
+                                  visualDensity: VisualDensity.compact,
+                                  labelStyle: TextStyle(
+                                    fontSize: 13,
+                                    color: isSel
+                                        ? chipSelectedText
+                                        : SproutColors.primaryInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  backgroundColor: chipUnselectedBg,
+                                  side: BorderSide(
+                                    color: isSel ? chipSelectedBg : chipBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  onSelected: (selected) {
+                                    SproutHaptics.selection();
+                                    setSheetState(() {
+                                      tempDiet = selected
+                                          ? diet['value']
+                                          : null;
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 20),
 
-                          // 2. Dietary Preference
-                          Text('Dietary Preference', style: SproutTypography.bodyBold()),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _dietOptions.map((diet) {
-                              final isSel = tempDiet == diet['value'];
-                              return ChoiceChip(
-                                label: Text(diet['label']!),
-                                selected: isSel,
-                                selectedColor: SproutColors.sproutGreen,
-                                labelStyle: TextStyle(
-                                  color: isSel ? Colors.white : SproutColors.primaryInk,
-                                  fontWeight: FontWeight.w600,
+                            // 3. Cuisines
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                section(
+                                  'Cuisines',
+                                  Icons.public_rounded,
+                                  SproutTint.lilac,
                                 ),
-                                backgroundColor: SproutColors.canvas,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: SproutRadii.borderPill,
-                                ),
-                                onSelected: (selected) {
-                                  setSheetState(() {
-                                    tempDiet = selected ? diet['value'] : null;
-                                  });
-                                },
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 20),
+                                if (tempCuisines.isNotEmpty)
+                                  Text(
+                                    '${tempCuisines.length} selected',
+                                    style: SproutTypography.smallBold(
+                                      color: headingColor,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              children: _cuisineOptions.map((c) {
+                                final isSel = tempCuisines.contains(c);
+                                return FilterChip(
+                                  label: Text(c),
+                                  selected: isSel,
+                                  selectedColor: chipSelectedBg,
+                                  checkmarkColor: chipSelectedText,
+                                  showCheckmark: true,
+                                  visualDensity: VisualDensity.compact,
+                                  labelStyle: TextStyle(
+                                    fontSize: 13,
+                                    color: isSel
+                                        ? chipSelectedText
+                                        : SproutColors.primaryInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  backgroundColor: chipUnselectedBg,
+                                  side: BorderSide(
+                                    color: isSel ? chipSelectedBg : chipBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  onSelected: (selected) {
+                                    SproutHaptics.selection();
+                                    setSheetState(() {
+                                      if (selected) {
+                                        tempCuisines.add(c);
+                                      } else {
+                                        tempCuisines.remove(c);
+                                      }
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 20),
 
-                          // 3. Cuisines
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Cuisines', style: SproutTypography.bodyBold()),
-                              if (tempCuisines.isNotEmpty)
-                                Text(
-                                  '${tempCuisines.length} selected',
-                                  style: SproutTypography.small(color: SproutColors.sproutGreen),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _cuisineOptions.map((c) {
-                              final isSel = tempCuisines.contains(c);
-                              return FilterChip(
-                                label: Text(c),
-                                selected: isSel,
-                                selectedColor: SproutColors.sproutGreen,
-                                checkmarkColor: Colors.white,
-                                showCheckmark: true,
-                                labelStyle: TextStyle(
-                                  color: isSel ? Colors.white : SproutColors.primaryInk,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                backgroundColor: SproutColors.canvas,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: SproutRadii.borderPill,
-                                ),
-                                onSelected: (selected) {
-                                  setSheetState(() {
-                                    if (selected) {
-                                      tempCuisines.add(c);
-                                    } else {
-                                      tempCuisines.remove(c);
-                                    }
-                                  });
-                                },
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 20),
+                            // 4. Calories (Max per serving)
+                            section(
+                              'Estimated calories per serving',
+                              Icons.local_fire_department_outlined,
+                              SproutTint.peach,
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              children: _calorieOptions.map((cal) {
+                                final isSel = tempCalories == cal;
+                                return ChoiceChip(
+                                  label: Text('≤ $cal kcal'),
+                                  selected: isSel,
+                                  showCheckmark: false,
+                                  selectedColor: chipSelectedBg,
+                                  visualDensity: VisualDensity.compact,
+                                  labelStyle: TextStyle(
+                                    fontSize: 13,
+                                    color: isSel
+                                        ? chipSelectedText
+                                        : SproutColors.primaryInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  backgroundColor: chipUnselectedBg,
+                                  side: BorderSide(
+                                    color: isSel ? chipSelectedBg : chipBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  onSelected: (selected) {
+                                    SproutHaptics.selection();
+                                    setSheetState(() {
+                                      tempCalories = selected ? cal : null;
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 20),
 
-                          // 4. Calories (Max per serving)
-                          Text('Calories (Max)', style: SproutTypography.bodyBold()),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _calorieOptions.map((cal) {
-                              final isSel = tempCalories == cal;
-                              return ChoiceChip(
-                                label: Text('≤ $cal kcal'),
-                                selected: isSel,
-                                selectedColor: SproutColors.sproutGreen,
-                                labelStyle: TextStyle(
-                                  color: isSel ? Colors.white : SproutColors.primaryInk,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                backgroundColor: SproutColors.canvas,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: SproutRadii.borderPill,
-                                ),
-                                onSelected: (selected) {
-                                  setSheetState(() {
-                                    tempCalories = selected ? cal : null;
-                                  });
-                                },
-                              );
-                            }).toList(),
-                          ),
-                          const SizedBox(height: 20),
-
-                          // 5. Ingredients Filter (Include / Exclude)
-                          Text('Ingredients Available or Excluded',
-                              style: SproutTypography.bodyBold()),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: ingredientInputController,
-                                  decoration: InputDecoration(
-                                    hintText: 'e.g. paneer, onion...',
-                                    hintStyle: SproutTypography.small(color: SproutColors.muted),
-                                    isDense: true,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                    filled: true,
-                                    fillColor: SproutColors.canvas,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: BorderSide(
-                                        color: SproutColors.sage.withValues(alpha: 0.3),
+                            // 5. Ingredients Filter (Include / Exclude)
+                            Text(
+                              'Ingredients Available or Excluded',
+                              style: SproutTypography.bodyBold(),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: ingredientInputController,
+                                    decoration: InputDecoration(
+                                      hintText: 'e.g. paneer, onion...',
+                                      hintStyle: SproutTypography.small(
+                                        color: SproutColors.muted,
+                                      ),
+                                      isDense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 10,
+                                          ),
+                                      filled: true,
+                                      fillColor: SproutColors.canvas,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: BorderSide(
+                                          color: SproutColors.sage.withValues(
+                                            alpha: 0.3,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: () {
-                                  final val = ingredientInputController.text.trim().toLowerCase();
-                                  if (val.isNotEmpty) {
-                                    setSheetState(() {
-                                      tempIncluded.add(val);
-                                      ingredientInputController.clear();
-                                    });
-                                  }
-                                },
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: SproutColors.sproutGreen,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  onPressed: () {
+                                    final val = ingredientInputController.text
+                                        .trim()
+                                        .toLowerCase();
+                                    if (val.isNotEmpty) {
+                                      setSheetState(() {
+                                        tempIncluded.add(val);
+                                        ingredientInputController.clear();
+                                      });
+                                    }
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: SproutColors.sproutGreen,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                  ),
+                                  child: const Text('+ Include'),
                                 ),
-                                child: const Text('+ Include'),
-                              ),
-                              const SizedBox(width: 4),
-                              OutlinedButton(
-                                onPressed: () {
-                                  final val = ingredientInputController.text.trim().toLowerCase();
-                                  if (val.isNotEmpty) {
-                                    setSheetState(() {
-                                      tempExcluded.add(val);
-                                      ingredientInputController.clear();
-                                    });
-                                  }
-                                },
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: SproutColors.tomato,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                const SizedBox(width: 4),
+                                OutlinedButton(
+                                  onPressed: () {
+                                    final val = ingredientInputController.text
+                                        .trim()
+                                        .toLowerCase();
+                                    if (val.isNotEmpty) {
+                                      setSheetState(() {
+                                        tempExcluded.add(val);
+                                        ingredientInputController.clear();
+                                      });
+                                    }
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: SproutColors.tomato,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                  ),
+                                  child: const Text('- Exclude'),
                                 ),
-                                child: const Text('- Exclude'),
-                              ),
-                            ],
-                          ),
-                          if (tempIncluded.isNotEmpty || tempExcluded.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                ...tempIncluded.map((ing) => Chip(
-                                      avatar: const Icon(Icons.check_circle_rounded,
-                                          size: 16, color: SproutColors.sproutGreen),
-                                      label: Text('Has: $ing'),
-                                      onDeleted: () =>
-                                          setSheetState(() => tempIncluded.remove(ing)),
-                                    )),
-                                ...tempExcluded.map((ing) => Chip(
-                                      avatar: const Icon(Icons.cancel_rounded,
-                                          size: 16, color: SproutColors.tomato),
-                                      label: Text('No: $ing'),
-                                      onDeleted: () =>
-                                          setSheetState(() => tempExcluded.remove(ing)),
-                                    )),
                               ],
                             ),
+                            if (tempIncluded.isNotEmpty ||
+                                tempExcluded.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  ...tempIncluded.map(
+                                    (ing) => Chip(
+                                      avatar: const Icon(
+                                        Icons.check_circle_rounded,
+                                        size: 16,
+                                        color: SproutColors.sproutGreen,
+                                      ),
+                                      label: Text('Has: $ing'),
+                                      onDeleted: () => setSheetState(
+                                        () => tempIncluded.remove(ing),
+                                      ),
+                                    ),
+                                  ),
+                                  ...tempExcluded.map(
+                                    (ing) => Chip(
+                                      avatar: const Icon(
+                                        Icons.cancel_rounded,
+                                        size: 16,
+                                        color: SproutColors.tomato,
+                                      ),
+                                      label: Text('No: $ing'),
+                                      onDeleted: () => setSheetState(
+                                        () => tempExcluded.remove(ing),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 16),
                           ],
-                          const SizedBox(height: 16),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Pinned Footer: Directly accessible without scrolling
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.only(top: 12),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        top: BorderSide(
-                          color: SproutColors.sage.withValues(alpha: 0.2),
-                          width: 1,
                         ),
                       ),
                     ),
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SproutColors.sproutGreen,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: SproutRadii.button,
+
+                    // Pinned Footer: Directly accessible without scrolling
+                    Container(
+                      alignment: Alignment.center,
+                      width: double.infinity,
+                      padding: const EdgeInsets.only(top: 12),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(
+                            color: SproutColors.sage.withValues(alpha: 0.2),
+                            width: 1,
+                          ),
                         ),
                       ),
-                      onPressed: () {
-                        setState(() {
-                          _selectedMaxTime = tempMaxTime;
-                          _selectedCuisines = Set<String>.from(tempCuisines);
-                          _selectedDiet = tempDiet;
-                          _selectedMaxCalories = tempCalories;
-                          _includedIngredients.clear();
-                          _includedIngredients.addAll(tempIncluded);
-                          _excludedIngredients.clear();
-                          _excludedIngredients.addAll(tempExcluded);
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: SproutColors.sproutGreen,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 36,
+                          ),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _selectedMaxTime = tempMaxTime;
+                            _selectedCuisines = Set<String>.from(tempCuisines);
+                            _selectedDiet = tempDiet;
+                            _selectedMaxCalories = tempCalories;
+                            _includedIngredients.clear();
+                            _includedIngredients.addAll(tempIncluded);
+                            _excludedIngredients.clear();
+                            _excludedIngredients.addAll(tempExcluded);
 
-                          if (_selectedCuisines.isEmpty && _selectedQuickFilter == 'Indian') {
-                            _selectedQuickFilter = null;
-                          }
-                        });
-                        _performSearch();
-                        Navigator.of(ctx).pop();
-                      },
-                      child: Text(
-                        totalCount > 0 ? 'Apply Filters ($totalCount)' : 'Apply Filters',
-                        style: SproutTypography.bodyBold(color: Colors.white),
+                            if (_selectedCuisines.isEmpty &&
+                                _selectedQuickFilter == 'Indian') {
+                              _selectedQuickFilter = null;
+                            }
+                          });
+                          _performSearch();
+                          Navigator.of(ctx).pop();
+                        },
+                        child: Text(
+                          totalCount > 0
+                              ? 'Apply Filters ($totalCount)'
+                              : 'Apply Filters',
+                          style: SproutTypography.bodyBold(color: Colors.white),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
-    );
+    ).then((_) => ingredientInputController.dispose());
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
-    final hasActiveFilters = _selectedMaxTime != null ||
+    ref.listen(preferencesProvider, (_, _) {
+      _performSearch();
+      _loadRecommendedRecipes();
+    });
+    final saved =
+        ref.watch(savedRecipesProvider).value?.map((item) => item.id).toSet() ??
+        <String>{};
+    Recipe withSaved(Recipe item) =>
+        item.copyWith(isSaved: saved.contains(item.id));
+    final width = MediaQuery.sizeOf(context).width;
+    final largeText = MediaQuery.textScalerOf(context).scale(16) >= 22;
+    final columnCount = width < 350 || largeText ? 1 : (width >= 900 ? 3 : 2);
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
+        SproutColors.isDarkMode;
+    final hasActiveFilters =
+        _selectedMaxTime != null ||
         _selectedCuisines.isNotEmpty ||
         (_selectedDiet != null && _selectedDiet!.isNotEmpty) ||
         _selectedMaxCalories != null ||
         _includedIngredients.isNotEmpty ||
         _excludedIngredients.isNotEmpty;
 
-    // Generous, unclipped header height providing ample space between chips and the 28px bottom border radius
-    final headerHeight = hasActiveFilters ? 186.0 : 142.0;
     final topPadding = MediaQuery.paddingOf(context).top;
-    final isDiscoveryMode = _searchController.text.trim().isEmpty &&
+    final isDiscoveryMode =
+        _searchController.text.trim().isEmpty &&
         !hasActiveFilters &&
         (_selectedQuickFilter == null || _selectedQuickFilter == 'All');
+
+    final categoryHeaderHeight =
+        (hasActiveFilters ? 88.0 : 50.0) +
+        (_isListeningVoice && _voiceStatusText.isNotEmpty ? 26.0 : 0.0);
+    final headerBgColor = SproutTint.mint.of(context);
 
     return SproutScaffold(
       backgroundColor: Colors.transparent,
@@ -846,7 +1034,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             parent: BouncingScrollPhysics(),
           ),
           slivers: [
-            // Collapsible Floating Header: Sage top bar + Search bar + unclipped quick discovery chips
+            // 1. Collapsible Floating Search Bar Header:
+            // Snaps away on scroll-down, instantly snaps back on scroll-up
             SliverAppBar(
               floating: true,
               snap: true,
@@ -854,45 +1043,49 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               primary: true,
               automaticallyImplyLeading: false,
               elevation: 0,
-              backgroundColor: isDark ? const Color(0xFF1E3528) : SproutColors.sage,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-              ),
+              backgroundColor: headerBgColor,
               surfaceTintColor: Colors.transparent,
-              toolbarHeight: headerHeight,
+              toolbarHeight: 68.0,
               titleSpacing: 0,
-              title: SizedBox(
-                height: headerHeight,
+              title: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                child: SproutSearchBar(
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  onChanged: _onQueryChanged,
+                  onFilterTap: _showFilterSheet,
+                  enableVoiceSearch: true,
+                  isListeningVoice: _isListeningVoice,
+                  onVoiceSearchTap: _toggleVoiceSearch,
+                  animatedHints: SproutTypewriterHint.defaultSuggestions,
+                  hintText: 'Search recipes, ingredients...',
+                  onClear: () {
+                    setState(() {
+                      _selectedQuickFilter = null;
+                    });
+                    _performSearch();
+                  },
+                ),
+              ),
+            ),
+
+            // 2. The Pinned Sticky Category Bar with Soft Edge Dissolve Mask:
+            // Stays anchored at top during scroll with smooth gradient dissolve
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _StickyCategoryHeaderDelegate(
+                height: categoryHeaderHeight,
+                backgroundColor: headerBgColor,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Search Bar with animated typewriter placeholder & voice recognition mic button
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      child: SproutSearchBar(
-                        controller: _searchController,
-                        focusNode: _searchFocusNode,
-                        onChanged: _onQueryChanged,
-                        onFilterTap: _showFilterSheet,
-                        enableVoiceSearch: true,
-                        isListeningVoice: _isListeningVoice,
-                        onVoiceSearchTap: _toggleVoiceSearch,
-                        animatedHints: SproutTypewriterHint.defaultSuggestions,
-                        hintText: 'Search recipes, ingredients...',
-                        onClear: () {
-                          setState(() {
-                            _selectedQuickFilter = null;
-                          });
-                          _performSearch();
-                        },
-                      ),
-                    ),
-
                     // Voice listening feedback indicator if active
                     if (_isListeningVoice && _voiceStatusText.isNotEmpty)
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 2.0),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20.0,
+                          vertical: 2.0,
+                        ),
                         child: Row(
                           children: [
                             Container(
@@ -910,7 +1103,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: SproutTypography.caption(
-                                  color: isDark ? SproutColors.nightAccent : Colors.white,
+                                  color: isDark
+                                      ? SproutColors.nightAccent
+                                      : Colors.white,
                                 ).copyWith(fontWeight: FontWeight.w600),
                               ),
                             ),
@@ -919,7 +1114,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               child: Text(
                                 'Cancel',
                                 style: SproutTypography.caption(
-                                  color: isDark ? SproutColors.nightSecondaryInk : Colors.white70,
+                                  color: isDark
+                                      ? SproutColors.nightSecondaryInk
+                                      : Colors.white70,
                                 ),
                               ),
                             ),
@@ -929,7 +1126,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
                     // Quick Discovery Chips: Unclipped, dedicated row with consistent vertical spacing
                     Padding(
-                      padding: const EdgeInsets.only(top: 2, bottom: 6),
+                      padding: const EdgeInsets.only(top: 2, bottom: 4),
                       child: SizedBox(
                         height: 42,
                         child: ListView.builder(
@@ -938,15 +1135,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 16.0),
                           itemCount: _quickFilters.length,
                           itemBuilder: (context, index) {
-                            final item = _quickFilters[index];
-                            final label = item['label']!;
-                            final emoji = item['emoji']!;
-                            final isSel = (_selectedQuickFilter == null && label == 'All') ||
+                            final label = _quickFilters[index];
+                            final isSel =
+                                (_selectedQuickFilter == null &&
+                                    label == 'All') ||
                                 (_selectedQuickFilter == label);
 
                             return SproutFilterChip(
                               label: label,
-                              emoji: label == 'All' ? null : emoji,
                               isSelected: isSel,
                               onSelected: () {
                                 _scrollChipsTo(index);
@@ -955,6 +1151,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                     _selectedQuickFilter = null;
                                     _selectedMaxTime = null;
                                     _selectedCuisines.clear();
+                                    _selectedDiet = null;
+                                    _selectedMaxCalories = null;
+                                    _includedIngredients.clear();
+                                    _excludedIngredients.clear();
                                     _searchController.clear();
                                   } else if (isSel) {
                                     _selectedQuickFilter = null;
@@ -971,7 +1171,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ),
 
                     // Active Filters indicator if any
-                    if (hasActiveFilters) ...[
+                    if (hasActiveFilters)
                       SizedBox(
                         height: 34,
                         child: ListView(
@@ -989,7 +1189,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                   },
                                 ),
                               ),
-                            if (_selectedDiet != null && _selectedDiet!.isNotEmpty)
+                            if (_selectedDiet != null &&
+                                _selectedDiet!.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(right: 8.0),
                                 child: InputChip(
@@ -1000,130 +1201,130 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                   },
                                 ),
                               ),
-                            ..._selectedCuisines.map((c) => Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: InputChip(
-                                    label: Text(c),
-                                    onDeleted: () {
-                                      setState(() {
-                                        _selectedCuisines.remove(c);
-                                        if (_selectedCuisines.isEmpty &&
-                                            _selectedQuickFilter == 'Indian') {
-                                          _selectedQuickFilter = null;
-                                        }
-                                      });
-                                      _performSearch();
-                                    },
-                                  ),
-                                )),
-                            ..._includedIngredients.map((i) => Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: InputChip(
-                                    label: Text('+$i'),
-                                    onDeleted: () {
-                                      setState(() => _includedIngredients.remove(i));
-                                      _performSearch();
-                                    },
-                                  ),
-                                )),
-                            ..._excludedIngredients.map((i) => Padding(
-                                  padding: const EdgeInsets.only(right: 8.0),
-                                  child: InputChip(
-                                    label: Text('-$i'),
-                                    onDeleted: () {
-                                      setState(() => _excludedIngredients.remove(i));
-                                      _performSearch();
-                                    },
-                                  ),
-                                )),
+                            ..._selectedCuisines.map(
+                              (c) => Padding(
+                                padding: const EdgeInsets.only(right: 8.0),
+                                child: InputChip(
+                                  label: Text(c),
+                                  onDeleted: () {
+                                    setState(() {
+                                      _selectedCuisines.remove(c);
+                                      if (_selectedCuisines.isEmpty &&
+                                          _selectedQuickFilter == 'Indian') {
+                                        _selectedQuickFilter = null;
+                                      }
+                                    });
+                                    _performSearch();
+                                  },
+                                ),
+                              ),
+                            ),
+                            ..._includedIngredients.map(
+                              (i) => Padding(
+                                padding: const EdgeInsets.only(right: 8.0),
+                                child: InputChip(
+                                  label: Text('+$i'),
+                                  onDeleted: () {
+                                    setState(
+                                      () => _includedIngredients.remove(i),
+                                    );
+                                    _performSearch();
+                                  },
+                                ),
+                              ),
+                            ),
+                            ..._excludedIngredients.map(
+                              (i) => Padding(
+                                padding: const EdgeInsets.only(right: 8.0),
+                                child: InputChip(
+                                  label: Text('-$i'),
+                                  onDeleted: () {
+                                    setState(
+                                      () => _excludedIngredients.remove(i),
+                                    );
+                                    _performSearch();
+                                  },
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ],
                   ],
                 ),
               ),
             ),
 
-            // Section 1: Recommended or Trending Recipes (shown in default discovery mode)
             if (isDiscoveryMode && _recommendedRecipes.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Recommended for You ✨',
-                        style: GoogleFonts.fraunces(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () {
-                          // Expand or filter to trending recipes
-                          setState(() {
-                            _selectedQuickFilter = 'Healthy';
-                          });
-                          _performSearch();
-                        },
-                        behavior: HitTestBehavior.opaque,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'See all',
-                              style: SproutTypography.smallBold(
-                                color: isDark ? SproutColors.nightAccent : SproutColors.forestGreen,
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 15,
-                              color: isDark ? SproutColors.nightAccent : SproutColors.forestGreen,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: SproutPageTitle(
+                    title: 'Today’s picks',
+                    asset: SproutAssets.mascotCooking,
+                    tint: SproutTint.peach,
+                    action: TextButton(
+                      onPressed: () =>
+                          setState(() => _expandPicks = !_expandPicks),
+                      child: Text(_expandPicks ? 'Show less' : 'See all'),
+                    ),
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 275,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              if (_expandPicks)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.builder(
                     itemCount: _recommendedRecipes.length,
-                    itemBuilder: (context, index) {
-                      final recipe = _recommendedRecipes[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 14.0),
-                        child: SproutRecipeCard(
-                          recipe: recipe,
-                          heroTagPrefix: 'explore_rec',
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => RecipeDetailScreen(recipe: recipe),
-                              ),
-                            );
-                          },
-                          onFavoriteToggle: () {
-                            ref.read(savedRecipesProvider.notifier).toggleFavorite(recipe);
-                          },
+                    itemBuilder: (_, index) {
+                      final recipe = withSaved(_recommendedRecipes[index]);
+                      return SproutRecipeRow(
+                        recipe: recipe,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => RecipeDetailScreen(recipe: recipe),
+                          ),
                         ),
+                        onFavoriteToggle: () => ref
+                            .read(savedRecipesProvider.notifier)
+                            .toggleFavorite(recipe),
                       );
                     },
                   ),
+                )
+              else
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 152 + MediaQuery.textScalerOf(context).scale(76),
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: _recommendedRecipes.length,
+                      itemBuilder: (_, index) {
+                        final recipe = withSaved(_recommendedRecipes[index]);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 14, bottom: 6),
+                          child: SproutRecipeCard(
+                            recipe: recipe,
+                            imageHeight: 116,
+                            heroTagPrefix: 'explore_rec',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => RecipeDetailScreen(
+                                  recipe: recipe,
+                                  heroTag: 'explore_rec_${recipe.id}',
+                                ),
+                              ),
+                            ),
+                            onFavoriteToggle: () => ref
+                                .read(savedRecipesProvider.notifier)
+                                .toggleFavorite(recipe),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
             ],
 
             // Section 2: Browse by Cuisine (shown in default discovery mode)
@@ -1132,11 +1333,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   child: Text(
-                    'Browse by Cuisine 🌍',
-                    style: GoogleFonts.fraunces(
+                    'Browse by cuisine',
+                    style: TextStyle(
+                      fontFamily: 'Fraunces',
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
-                      color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
+                      color: isDark
+                          ? SproutColors.nightPrimaryInk
+                          : SproutColors.forestGreen,
                       letterSpacing: -0.3,
                     ),
                   ),
@@ -1148,45 +1352,51 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                    children: [
-                      'Indian',
-                      'Italian',
-                      'Mexican',
-                      'Asian',
-                      'Mediterranean',
-                      'Continental',
-                      'Thai',
-                      'Japanese',
-                    ].map((cuisine) {
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8.0),
-                        child: ActionChip(
-                          label: Text(cuisine),
-                          backgroundColor:
-                              isDark ? SproutColors.nightElevatedSurface : SproutColors.softIvory,
-                          labelStyle: TextStyle(
-                            color: isDark ? SproutColors.nightPrimaryInk : SproutColors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: SproutRadii.borderPill,
-                            side: BorderSide(
-                              color: isDark ? const Color(0xFF284031) : SproutColors.subtleBorder,
-                              width: 1.0,
+                    children:
+                        [
+                          'Indian',
+                          'Italian',
+                          'Mexican',
+                          'Asian',
+                          'Mediterranean',
+                          'Continental',
+                          'Thai',
+                          'Japanese',
+                        ].map((cuisine) {
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8.0),
+                            child: ActionChip(
+                              label: Text(cuisine),
+                              backgroundColor: isDark
+                                  ? SproutColors.nightElevatedSurface
+                                  : SproutColors.softIvory,
+                              labelStyle: TextStyle(
+                                color: isDark
+                                    ? SproutColors.nightPrimaryInk
+                                    : SproutColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: SproutRadii.borderPill,
+                                side: BorderSide(
+                                  color: isDark
+                                      ? const Color(0xFF284031)
+                                      : SproutColors.subtleBorder,
+                                  width: 1.0,
+                                ),
+                              ),
+                              onPressed: () {
+                                SproutHaptics.selection();
+                                setState(() {
+                                  _selectedCuisines = {cuisine};
+                                  _selectedQuickFilter = null;
+                                });
+                                _performSearch();
+                              },
                             ),
-                          ),
-                          onPressed: () {
-                            SproutHaptics.selection();
-                            setState(() {
-                              _selectedCuisines = {cuisine};
-                              _selectedQuickFilter = null;
-                            });
-                            _performSearch();
-                          },
-                        ),
-                      );
-                    }).toList(),
+                          );
+                        }).toList(),
                   ),
                 ),
               ),
@@ -1205,10 +1415,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       isDiscoveryMode
                           ? 'Explore recipes'
                           : 'Results (${_results.length})',
-                      style: GoogleFonts.fraunces(
+                      style: TextStyle(
+                        fontFamily: 'Fraunces',
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
+                        color: isDark
+                            ? SproutColors.nightPrimaryInk
+                            : SproutColors.forestGreen,
                         letterSpacing: -0.4,
                       ),
                     ),
@@ -1231,7 +1444,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         child: Text(
                           'Clear Filters',
                           style: SproutTypography.smallBold(
-                            color: isDark ? SproutColors.nightAccent : SproutColors.forestGreen,
+                            color: isDark
+                                ? SproutColors.nightAccent
+                                : SproutColors.forestGreen,
                           ),
                         ),
                       ),
@@ -1245,16 +1460,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columnCount,
                     crossAxisSpacing: 12.0,
                     mainAxisSpacing: 16.0,
-                    childAspectRatio: 0.68,
+                    mainAxisExtent:
+                        (width - 32 - (columnCount - 1) * 12) / columnCount +
+                        MediaQuery.textScalerOf(context).scale(65) +
+                        18,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (context, index) => const SproutRecipeCardSkeleton(),
                     childCount: 6,
                   ),
+                ),
+              )
+            else if (_searchFailed && _results.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: SproutEmptyState(
+                  title: 'Could not load recipes',
+                  subtitle: 'Check your connection and try again.',
+                  actionLabel: 'Retry',
+                  onAction: _performSearch,
                 ),
               )
             else if (_results.isEmpty)
@@ -1284,46 +1512,74 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0),
                 sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columnCount,
                     crossAxisSpacing: 12.0,
                     mainAxisSpacing: 16.0,
-                    childAspectRatio: 0.68,
+                    mainAxisExtent:
+                        (width - 32 - (columnCount - 1) * 12) / columnCount +
+                        MediaQuery.textScalerOf(context).scale(65) +
+                        18,
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final recipe = _results[index];
-                      return SproutGridRecipeCard(
-                        recipe: recipe,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => RecipeDetailScreen(recipe: recipe),
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final recipe = withSaved(_results[index]);
+                    final card = SproutGridRecipeCard(
+                      recipe: recipe,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => RecipeDetailScreen(
+                              recipe: recipe,
+                              heroTag: 'recipe_image_explore_${recipe.id}',
                             ),
-                          );
-                        },
-                        onFavoriteToggle: () {
-                          ref.read(savedRecipesProvider.notifier).toggleFavorite(recipe);
-                        },
-                      )
-                      .animate(key: ValueKey('explore_recipe_${recipe.id}'))
-                      .fadeIn(
-                        duration: const Duration(milliseconds: 280),
-                        delay: Duration(milliseconds: (index % 8) * 35),
-                        curve: Curves.easeOut,
-                      )
-                      .slideY(
-                        begin: 0.05,
-                        end: 0,
-                        duration: const Duration(milliseconds: 280),
-                        delay: Duration(milliseconds: (index % 8) * 35),
-                        curve: Curves.easeOutCubic,
-                      );
-                    },
-                    childCount: _results.length,
-                  ),
+                          ),
+                        );
+                      },
+                      onFavoriteToggle: () {
+                        ref
+                            .read(savedRecipesProvider.notifier)
+                            .toggleFavorite(recipe);
+                      },
+                    );
+                    if (!TickerMode.valuesOf(context).enabled ||
+                        MediaQuery.disableAnimationsOf(context)) {
+                      return card;
+                    }
+                    return card
+                        .animate(key: ValueKey('explore_recipe_${recipe.id}'))
+                        .fadeIn(
+                          duration: const Duration(milliseconds: 280),
+                          delay: Duration(
+                            milliseconds: index < 4 ? index * 25 : 0,
+                          ),
+                          curve: Curves.easeOut,
+                        )
+                        .slideY(
+                          begin: 0.05,
+                          end: 0,
+                          duration: const Duration(milliseconds: 280),
+                          delay: Duration(
+                            milliseconds: index < 4 ? index * 25 : 0,
+                          ),
+                          curve: Curves.easeOutCubic,
+                        );
+                  }, childCount: _results.length),
                 ),
               ),
+              if (_searchFailed)
+                SliverToBoxAdapter(
+                  child: TextButton(
+                    onPressed: _loadMore,
+                    child: const Text('Retry loading more recipes'),
+                  ),
+                )
+              else if (_hasMore && !_isLoadingMore)
+                SliverToBoxAdapter(
+                  child: TextButton(
+                    onPressed: _loadMore,
+                    child: const Text('Load more recipes'),
+                  ),
+                ),
               if (_isLoadingMore)
                 const SliverToBoxAdapter(
                   child: Padding(
@@ -1344,7 +1600,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: SproutSpacing.navClearance + MediaQuery.paddingOf(context).bottom,
+                  height:
+                      SproutSpacing.navClearance +
+                      MediaQuery.paddingOf(context).bottom,
                 ),
               ),
             ],
@@ -1352,5 +1610,70 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ),
       ),
     );
+  }
+}
+
+/// Pinned sticky category bar delegate with a soft edge gradient dissolve mask
+class _StickyCategoryHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final double height;
+  final Widget child;
+  final Color backgroundColor;
+
+  _StickyCategoryHeaderDelegate({
+    required this.height,
+    required this.child,
+    required this.backgroundColor,
+  });
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      height: height,
+      color: backgroundColor,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(child: child),
+          // The Soft Edge Dissolve Mask at the bottom of the sticky header
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: -14,
+            height: 14,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      backgroundColor,
+                      backgroundColor.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickyCategoryHeaderDelegate oldDelegate) {
+    return oldDelegate.height != height ||
+        oldDelegate.backgroundColor != backgroundColor ||
+        oldDelegate.child != child;
   }
 }

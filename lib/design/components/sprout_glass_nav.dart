@@ -1,309 +1,292 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import '../../core/tutorial/tutorial_steps.dart';
 import '../colors.dart';
 import '../motion.dart';
-import '../radii.dart';
-import '../sprout_haptics.dart';
-import '../typography.dart';
-import 'sprout_bouncy_tap.dart';
+import '../theme.dart';
+import 'sprout_frost.dart';
 
-/// Floating glass pill navigation with a detached, never-clipped
-/// scan button hovering above it.
-///
-/// Pair with `Scaffold(extendBody: true)` in the parent.
-class SproutGlassNav extends StatelessWidget {
+class SproutGlassNav extends StatefulWidget {
   final int currentIndex;
+  final ValueNotifier<bool>? isCollapsed;
   final ValueChanged<int> onIndexChanged;
   final VoidCallback onScanTap;
-
+  final Widget? accessory;
   const SproutGlassNav({
     super.key,
     required this.currentIndex,
     required this.onIndexChanged,
     required this.onScanTap,
+    this.isCollapsed,
+    this.accessory,
   });
+  @override
+  State<SproutGlassNav> createState() => _GlassState();
+}
 
-  // Boosts underlying content saturation by ~28% for vibrant iOS-style frosted diffusion
-  static const List<double> _vibrancyMatrix = <double>[
-    1.28, -0.10, -0.05, 0, 8,
-    -0.05, 1.28, -0.10, 0, 8,
-    -0.05, -0.10, 1.28, 0, 8,
-    0,     0,     0,    1, 0,
+class _GlassState extends State<SproutGlassNav>
+    with SingleTickerProviderStateMixin {
+  late final _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    value: 1,
+  );
+  static const tabs = [
+    (0, 'Home', Icons.home_outlined, Icons.home_rounded),
+    (1, 'Explore', Icons.explore_outlined, Icons.explore_rounded),
+    (3, 'Saved', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
+    (4, 'Profile', Icons.person_outline_rounded, Icons.person_rounded),
   ];
+  bool get collapsed => widget.isCollapsed?.value ?? false;
+  double lastFade = 1, startFade = 1;
+  double startWidth = 1, startLift = 1;
+  bool reducing = false;
+  double get width => lerpDouble(
+    startWidth,
+    collapsed ? 0 : 1,
+    (collapsed
+            ? const Interval(0, .85, curve: Curves.easeOutCubic)
+            : const Interval(.15, 1, curve: Curves.easeOutCubic))
+        .transform(_motion.value),
+  )!;
+  double get lift => lerpDouble(
+    startLift,
+    collapsed ? 0 : 1,
+    (collapsed
+            ? const Interval(.15, 1, curve: Curves.easeOutCubic)
+            : const Interval(0, .75, curve: Curves.easeOutCubic))
+        .transform(_motion.value),
+  )!;
+
+  void change() {
+    // Capture the last painted position even if the user reverses mid-transition.
+    startFade = lastFade;
+    startWidth = lastWidth;
+    startLift = lastLift;
+    if (reducing) {
+      _motion.value = 1;
+    } else {
+      _motion.forward(from: 0);
+    }
+  }
+
+  double lastWidth = 1, lastLift = 1;
+  @override
+  void initState() {
+    super.initState();
+    widget.isCollapsed?.addListener(change);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reducing = MediaQuery.disableAnimationsOf(context);
+  }
+
+  @override
+  void didUpdateWidget(SproutGlassNav old) {
+    super.didUpdateWidget(old);
+    if (old.isCollapsed != widget.isCollapsed) {
+      old.isCollapsed?.removeListener(change);
+      widget.isCollapsed?.addListener(change);
+      change();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.isCollapsed?.removeListener(change);
+    _motion.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isDark =
-        Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
-    final isScanActive = currentIndex == 2;
-    final bottomInset = MediaQuery.of(context).viewPadding.bottom;
-    final pillBottom = bottomInset > 0 ? bottomInset + 4 : 12.0;
-
-    final baseSurface =
-        isDark ? SproutColors.nightSurface : SproutColors.lightSurface;
-
-    return SizedBox(
-      // 64px pill + overflow room for the detached scan button
-      height: 90 + pillBottom,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.bottomCenter,
-        children: [
-          // 1. Outer shadow wrapper sits OUTSIDE ClipPath so the shadow is not clipped
-          // and BlurStyle.outer prevents darkening the translucent glass interior.
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, pillBottom),
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                shape: SproutRadii.squircleNav(),
-                shadows: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
-                    blurStyle: BlurStyle.outer,
-                  ),
-                ],
-              ),
-              // 2. Squircle clip + high-sigma mirrored vibrancy blur
-              child: ClipPath(
-                clipper: SproutRadii.clipperNav(),
-                child: BackdropFilter(
-                  filter: ImageFilter.compose(
-                    outer: ImageFilter.blur(
-                      sigmaX: 30,
-                      sigmaY: 30,
-                      tileMode: TileMode.mirror,
-                    ),
-                    inner: const ColorFilter.matrix(_vibrancyMatrix),
-                  ),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeInOut,
-                    height: 64,
-                    decoration: ShapeDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: isDark
-                            ? [
-                                baseSurface.withValues(alpha: 0.48),
-                                baseSurface.withValues(alpha: 0.30),
-                                baseSurface.withValues(alpha: 0.42),
-                              ]
-                            : [
-                                baseSurface.withValues(alpha: 0.38),
-                                baseSurface.withValues(alpha: 0.20),
-                                baseSurface.withValues(alpha: 0.32),
-                              ],
-                        stops: const [0.0, 0.5, 1.0],
-                      ),
-                      shape: SproutRadii.squircleNav(
-                        side: BorderSide(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.18)
-                              : Colors.white.withValues(alpha: 0.72),
-                          width: 1.3,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildNavItem(
-                          index: 0,
-                          label: 'Home',
-                          icon: Icons.cottage_outlined,
-                          activeIcon: Icons.cottage_rounded,
-                          isDark: isDark,
-                        ),
-                        _buildNavItem(
-                          index: 1,
-                          label: 'Explore',
-                          icon: Icons.explore_outlined,
-                          activeIcon: Icons.explore_rounded,
-                          isDark: isDark,
-                        ),
-                        // Space for the detached center scan button
-                        const SizedBox(width: 64),
-                        SproutShowcase(
-                          step: MainTourSteps.saved,
-                          child: _buildNavItem(
-                            index: 3,
-                            label: 'Saved',
-                            icon: Icons.bookmark_border_rounded,
-                            activeIcon: Icons.bookmark_rounded,
-                            isDark: isDark,
-                          ),
-                        ),
-                        SproutShowcase(
-                          step: MainTourSteps.profile,
-                          child: _buildNavItem(
-                            index: 4,
-                            label: 'Profile',
-                            icon: Icons.person_outline_rounded,
-                            activeIcon: Icons.person_rounded,
-                            isDark: isDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+    final bottom = MediaQuery.paddingOf(context).bottom + 12;
+    final palette = context.sproutColors;
+    final active = tabs.indexWhere((t) => t.$1 == widget.currentIndex);
+    final selected = active < 0
+        ? (2, 'Scan', Icons.qr_code_scanner, Icons.qr_code_scanner_rounded)
+        : tabs[active];
+    final duration = SproutMotion.scaled(context, SproutMotion.medium);
+    Widget tab(int i) {
+      final t = tabs[i];
+      final on = i == active;
+      Widget child = Semantics(
+        button: true,
+        label: '${t.$2} tab',
+        selected: on,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.onIndexChanged(t.$1),
+          child: AnimatedContainer(
+            duration: duration,
+            constraints: const BoxConstraints(minWidth: 54, minHeight: 58),
+            decoration: const BoxDecoration(color: Colors.transparent),
+            child: AnimatedScale(
+              scale: on ? 1.1 : 1,
+              duration: duration,
+              curve: SproutMotion.bounce,
+              child: Icon(
+                on ? t.$4 : t.$3,
+                color: on
+                    ? palette.accent
+                    : palette.textPrimary.withValues(alpha: .65),
+                size: 25,
               ),
             ),
-          ),
-
-          // Detached scan button — floats above the pill, never clipped.
-          Positioned(
-            bottom: pillBottom + 20,
-            child: Semantics(
-              button: true,
-              selected: isScanActive,
-              label: 'Scan ingredients',
-              child: SproutBouncyTap(
-                scaleFactor: 0.92,
-                onTap: () {
-                  SproutHaptics.medium();
-                  onScanTap();
-                },
-                child: AnimatedScale(
-                  scale: isScanActive ? 1.08 : 1.0,
-                  duration: SproutMotion.medium,
-                  curve: SproutMotion.bounce,
-                  child: AnimatedContainer(
-                    duration: SproutMotion.medium,
-                    curve: SproutMotion.emphasized,
-                    width: 58,
-                    height: 58,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          SproutColors.sproutGreen,
-                          SproutColors.leaf,
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isScanActive
-                            ? SproutColors.butter.withValues(alpha: 0.9)
-                            : Colors.white.withValues(alpha: isDark ? 0.85 : 0.95),
-                        width: isScanActive ? 3.0 : 3.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (isDark
-                                  ? SproutColors.nightAccent
-                                  : SproutColors.sproutGreen)
-                              .withValues(
-                            alpha: isScanActive ? 0.5 : 0.35,
-                          ),
-                          blurRadius: isScanActive ? 20 : 14,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.auto_awesome_rounded,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem({
-    required int index,
-    required String label,
-    required IconData icon,
-    required IconData activeIcon,
-    required bool isDark,
-  }) {
-    final isSelected = currentIndex == index;
-    final highlightColor =
-        isDark ? SproutColors.nightAccent : SproutColors.sproutGreen;
-    final unselectedColor = isDark
-        ? SproutColors.nightSecondaryInk.withValues(alpha: 0.75)
-        : SproutColors.lightSecondaryInk.withValues(alpha: 0.65);
-
-    final iconColor = isSelected ? highlightColor : unselectedColor;
-    final textColor = isSelected ? highlightColor : unselectedColor;
-
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: '$label tab',
-      child: SproutBouncyTap(
-        scaleFactor: 0.95,
-        onTap: () {
-          SproutHaptics.selection();
-          onIndexChanged(index);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: const BoxDecoration(
-            color: Colors.transparent,
-          ),
-          constraints: const BoxConstraints(minWidth: 54, minHeight: 48),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                switchInCurve: Curves.easeOutBack,
-                transitionBuilder: (child, animation) =>
-                    ScaleTransition(scale: animation, child: child),
-                child: Icon(
-                  isSelected ? activeIcon : icon,
-                  key: ValueKey<bool>(isSelected),
-                  color: iconColor,
-                  size: isSelected ? 24 : 22,
-                ),
-              ),
-              const SizedBox(height: 3),
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 200),
-                style: SproutTypography.caption(
-                  color: textColor,
-                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                ),
-                child: Text(label),
-              ),
-              const SizedBox(height: 2),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeInOut,
-                width: isSelected ? 4 : 0,
-                height: isSelected ? 4 : 0,
-                decoration: BoxDecoration(
-                  color: highlightColor,
-                  shape: BoxShape.circle,
-                  boxShadow: isSelected && isDark
-                      ? [
-                          BoxShadow(
-                            color: highlightColor.withValues(alpha: 0.6),
-                            blurRadius: 4,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-            ],
           ),
         ),
+      );
+      if (i >= 2) {
+        child = SproutShowcase(
+          step: i == 2 ? MainTourSteps.saved : MainTourSteps.profile,
+          child: child,
+        );
+      }
+      return Expanded(child: child);
+    }
+
+    return SizedBox(
+      height: bottom + 128,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final full = box.maxWidth - 32;
+          final row = Stack(
+            alignment: Alignment.center,
+            children: [
+              if (active >= 0)
+                AnimatedAlign(
+                  alignment: Alignment(
+                    (active - 1.5) * full / 2 / (full - 54),
+                    0,
+                  ),
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.accent.withValues(alpha: .14),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: const SizedBox(width: 54, height: 44),
+                  ),
+                ),
+              Row(children: List.generate(4, tab)),
+            ],
+          );
+          return AnimatedBuilder(
+            animation: _motion,
+            builder: (context, _) {
+              lastWidth = width;
+              lastLift = lift;
+              final w = 58 + (full - 58) * lastWidth;
+              // Keep the two touch targets disjoint, including quick direction changes.
+              final y =
+                  (full - w < 58 ? lastLift.clamp(58 / 70, 1.0) : lastLift) *
+                  70;
+              final opacity = lastFade = lerpDouble(
+                startFade,
+                collapsed ? 0 : 1,
+                (collapsed ? const Interval(0, .35) : const Interval(.55, 1))
+                    .transform(_motion.value),
+              )!;
+              return Stack(
+                children: [
+                  if (widget.accessory != null && !collapsed)
+                    Positioned(
+                      left: 0,
+                      right: 78,
+                      bottom: bottom + 70,
+                      height: 58,
+                      child: Opacity(opacity: opacity, child: widget.accessory),
+                    ),
+                  Positioned(
+                    left: 16,
+                    bottom: bottom,
+                    width: w,
+                    height: 58,
+                    child: SproutFrost(
+                      key: const Key('navigation-pill'),
+                      radius: 999,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            width: full,
+                            height: 58,
+                            child: IgnorePointer(
+                              ignoring: collapsed,
+                              child: Opacity(opacity: opacity, child: row),
+                            ),
+                          ),
+                          if (opacity < 1)
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              width: 58,
+                              height: 58,
+                              child: Opacity(
+                                opacity: 1 - opacity,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Show tabs, ${selected.$2}',
+                                  child: Tooltip(
+                                    message: 'Show tabs',
+                                    excludeFromSemantics: true,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        widget.isCollapsed?.value = false;
+                                      },
+                                      child: Icon(
+                                        selected.$4,
+                                        color: palette.accent,
+                                        size: 27,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 16,
+                    bottom: bottom + y,
+                    height: 58,
+                    width: 58,
+                    child: Semantics(
+                      label: 'Scan tab',
+                      button: true,
+                      selected: active < 0,
+                      child: Material(
+                        key: const Key('scan-fab'),
+                        color: SproutColors.butter,
+                        shape: const CircleBorder(),
+                        shadowColor: const Color(0x665e4404),
+                        elevation: 6,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: widget.onScanTap,
+                          child: const Icon(
+                            Icons.qr_code_scanner_rounded,
+                            size: 28,
+                            color: SproutColors.forestGreen,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
   }

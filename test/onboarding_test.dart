@@ -30,11 +30,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Skip'), findsOneWidget);
-    expect(find.text('WELCOME TO SPROUT'), findsOneWidget);
-    expect(
-      find.text("Turn what's in your\nkitchen into dinner."),
-      findsOneWidget,
-    );
+    expect(find.text('Start with what you have.'), findsOneWidget);
     expect(find.byKey(const Key('onboarding_next_button')), findsOneWidget);
 
     // Tapping Skip completes onboarding and writes SharedPreferences
@@ -56,11 +52,7 @@ void main() {
       // Slide 1 -> 2
       await tester.tap(find.byKey(const Key('onboarding_next_button')));
       await tester.pumpAndSettle();
-      expect(find.text('AI INGREDIENT SCANNER'), findsOneWidget);
-      expect(
-        find.text('Snap your ingredients.\nGet instant recipes.'),
-        findsOneWidget,
-      );
+      expect(find.text('Scan your groceries.'), findsOneWidget);
 
       // Back button is visible on slide 2
       expect(find.byKey(const Key('onboarding_back_button')), findsOneWidget);
@@ -68,17 +60,12 @@ void main() {
       // Slide 2 -> 3
       await tester.tap(find.byKey(const Key('onboarding_next_button')));
       await tester.pumpAndSettle();
-      expect(find.text('GUIDED COOKING'), findsOneWidget);
-      expect(
-        find.text('Cook with confidence\nat your own pace.'),
-        findsOneWidget,
-      );
+      expect(find.text('Cook one step at a time.'), findsOneWidget);
 
       // Slide 3 -> 4 (Personalization)
       await tester.tap(find.byKey(const Key('onboarding_next_button')));
       await tester.pumpAndSettle();
-      expect(find.text('TASTE PROFILE SETUP'), findsOneWidget);
-      expect(find.text('Personalize your kitchen'), findsOneWidget);
+      expect(find.text('Make it your kitchen.'), findsOneWidget);
       expect(find.byKey(const Key('onboarding_next_button')), findsOneWidget);
 
       // Diet options (single select with No preference)
@@ -108,6 +95,35 @@ void main() {
   );
 
   testWidgets(
+    'keeps the onboarding controls reachable with larger text and reduced motion',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                disableAnimations: true,
+                textScaler: const TextScaler.linear(1.6),
+              ),
+              child: child!,
+            ),
+            home: OnboardingScreen(onComplete: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('onboarding_next_button')));
+      await tester.pump();
+      expect(find.text('Scan your groceries.'), findsOneWidget);
+      expect(find.text('Skip'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'OnboardingHero uses localized VariableBlur and seamless gradient ending in lightCanvas',
     (tester) async {
       await tester.pumpWidget(
@@ -115,7 +131,7 @@ void main() {
           theme: SproutTheme.lightTheme,
           home: const Scaffold(
             body: OnboardingHero(
-              imageAsset: 'assets/onboarding/welcome.png',
+              imageAsset: 'assets/onboarding/welcome.webp',
               backgroundColor: SproutColors.lightCanvas,
               height: 260,
             ),
@@ -159,7 +175,7 @@ void main() {
         theme: SproutTheme.darkTheme,
         home: const Scaffold(
           body: OnboardingHero(
-            imageAsset: 'assets/onboarding/welcome.png',
+            imageAsset: 'assets/onboarding/welcome.webp',
             backgroundColor: SproutColors.nightCanvas,
             height: 260,
           ),
@@ -194,7 +210,7 @@ void main() {
           theme: SproutTheme.lightTheme,
           home: const Scaffold(
             body: OnboardingHero(
-              imageAsset: 'assets/onboarding/welcome.png',
+              imageAsset: 'assets/onboarding/welcome.webp',
               backgroundColor: SproutColors.lightCanvas,
               height: 260,
               enableBlur: false,
@@ -223,65 +239,45 @@ void main() {
     },
   );
 
-  testWidgets(
-    'OnboardingScreen automatically updates hero gradient when theme changes',
-    (tester) async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+  testWidgets('OnboardingScreen updates its canvas when theme changes', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
 
-      Widget buildThemedApp() {
-        return UncontrolledProviderScope(
-          container: container,
-          child: Consumer(
-            builder: (context, ref, child) {
-              final mode = ref.watch(themeModeProvider);
-              return MaterialApp(
-                themeMode: mode,
-                theme: SproutTheme.lightTheme,
-                darkTheme: SproutTheme.darkTheme,
-                home: OnboardingScreen(onComplete: () {}),
-              );
-            },
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildThemedApp());
-      await tester.pumpAndSettle();
-
-      // In light theme, hero gradient ends in lightCanvas
-      var decoratedBoxes = tester.widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(OnboardingHero),
-          matching: find.byType(DecoratedBox),
+    Widget buildThemedApp() {
+      return UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, child) {
+            final mode = ref.watch(themeModeProvider);
+            return MaterialApp(
+              themeMode: mode,
+              theme: SproutTheme.lightTheme,
+              darkTheme: SproutTheme.darkTheme,
+              home: OnboardingScreen(onComplete: () {}),
+            );
+          },
         ),
       );
-      var gradientBox = decoratedBoxes.firstWhere(
-        (b) => (b.decoration as BoxDecoration).gradient != null,
-      );
-      var gradient =
-          (gradientBox.decoration as BoxDecoration).gradient as LinearGradient;
-      expect(gradient.colors.last, equals(SproutColors.lightCanvas));
+    }
 
-      // Switch to dark mode
-      await container
-          .read(themeModeProvider.notifier)
-          .setThemeMode(ThemeMode.dark);
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(buildThemedApp());
+    await tester.pumpAndSettle();
 
-      // Hero gradient automatically updates to exact dark canvas
-      decoratedBoxes = tester.widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(OnboardingHero),
-          matching: find.byType(DecoratedBox),
-        ),
-      );
-      gradientBox = decoratedBoxes.firstWhere(
-        (b) => (b.decoration as BoxDecoration).gradient != null,
-      );
-      gradient =
-          (gradientBox.decoration as BoxDecoration).gradient as LinearGradient;
-      expect(gradient.colors.last, equals(SproutColors.nightCanvas));
-    },
-  );
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      SproutColors.warmPaper,
+    );
+
+    await container
+        .read(themeModeProvider.notifier)
+        .setThemeMode(ThemeMode.dark);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      SproutColors.nightSurface,
+    );
+  });
 }

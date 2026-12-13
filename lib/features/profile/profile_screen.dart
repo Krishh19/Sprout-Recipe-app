@@ -1,13 +1,21 @@
+import 'package:flutter/foundation.dart';
+
+import '../../services/notification_service.dart';
+import '../../design/components/sprout_frost.dart';
+import '../../design/components/sprout_illustration.dart';
+import '../../core/dietary_restrictions.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+
 import '../../design/colors.dart';
 import '../../design/components/sprout_bouncy_tap.dart';
 import '../../design/components/sprout_empty_state.dart';
 import '../../design/components/sprout_filter_chip.dart';
 import '../../design/components/sprout_scaffold.dart';
 import '../../design/radii.dart';
+import '../../design/spacing.dart';
 import '../../design/sprout_assets.dart';
 import '../../design/components/sprout_recipe_image.dart';
 import '../../design/typography.dart';
@@ -16,15 +24,19 @@ import '../../providers/app_providers.dart';
 import '../planner/meal_planner_screen.dart';
 import '../scanner/widgets/pantry_staples_sheet.dart';
 import '../shopping/shopping_list_screen.dart';
-
-
+import 'widgets/daily_macro_budget_card.dart';
 
 class ProfileScreen extends ConsumerWidget {
   final ValueChanged<int>? onTabSwitch;
 
   const ProfileScreen({super.key, this.onTabSwitch});
 
-  void _showSheet(BuildContext context, {required String title, required String subtitle, required String imageAsset}) {
+  void _showSheet(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required String imageAsset,
+  }) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -35,7 +47,9 @@ class ProfileScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             decoration: BoxDecoration(
               color: SproutColors.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -52,7 +66,10 @@ class ProfileScreen extends ConsumerWidget {
                 SproutEmptyState(
                   imageAsset: imageAsset,
                   imageHeight: 100,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   title: title,
                   subtitle: subtitle,
                   actionLabel: 'Got it',
@@ -66,7 +83,10 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  void _showCookHistorySheet(BuildContext context, List<CookHistoryItem> history) {
+  void _showCookHistorySheet(
+    BuildContext context,
+    List<CookHistoryItem> history,
+  ) {
     if (history.isEmpty) {
       _showSheet(
         context,
@@ -159,12 +179,18 @@ class ProfileScreen extends ConsumerWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   '${item.cuisine} · ${item.totalTimeMins} min',
-                                  style: SproutTypography.small(color: SproutColors.secondaryInk),
+                                  style: SproutTypography.small(
+                                    color: SproutColors.secondaryInk,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.verified_rounded, color: SproutColors.sproutGreen, size: 20),
+                          const Icon(
+                            Icons.verified_rounded,
+                            color: SproutColors.sproutGreen,
+                            size: 20,
+                          ),
                         ],
                       ),
                     );
@@ -185,8 +211,19 @@ class ProfileScreen extends ConsumerWidget {
         'items': ['Vegetarian', 'Vegan', 'Eggitarian', 'Non-veg'],
       },
       {
+        'title': 'Dietary restrictions',
+        'items': DietaryRestriction.values
+            .map((restriction) => restriction.label)
+            .toList(),
+      },
+      {
         'title': '⚡ Cooking Rhythm',
-        'items': ['Quick 20-min meals', 'One-pot meals', 'High protein', 'Comfort food'],
+        'items': [
+          'Quick 20-min meals',
+          'One-pot meals',
+          'High protein',
+          'Comfort food',
+        ],
       },
       {
         'title': '🍛 Favorite Cuisines',
@@ -209,7 +246,9 @@ class ProfileScreen extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               decoration: BoxDecoration(
                 color: SproutColors.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -247,7 +286,12 @@ class ProfileScreen extends ConsumerWidget {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(title, style: SproutTypography.smallBold(color: SproutColors.secondaryInk)),
+                              Text(
+                                title,
+                                style: SproutTypography.smallBold(
+                                  color: SproutColors.secondaryInk,
+                                ),
+                              ),
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 8,
@@ -258,7 +302,9 @@ class ProfileScreen extends ConsumerWidget {
                                     label: pref,
                                     isSelected: isSel,
                                     onSelected: () {
-                                      ref.read(preferencesProvider.notifier).toggle(pref);
+                                      ref
+                                          .read(preferencesProvider.notifier)
+                                          .toggle(pref);
                                     },
                                   );
                                 }).toList(),
@@ -285,187 +331,110 @@ class ProfileScreen extends ConsumerWidget {
     final collectionsCount = ref.watch(collectionsProvider).value?.length ?? 0;
     final cookHistory = ref.watch(cookHistoryProvider).value ?? [];
     final cookedCount = cookHistory.length;
+    final cookTimes =
+        cookHistory
+            .map((item) => item.totalTimeMins)
+            .where((minutes) => minutes > 0)
+            .toList()
+          ..sort();
+    final middle = cookTimes.length ~/ 2;
+    final median = cookTimes.isEmpty
+        ? null
+        : (cookTimes[(cookTimes.length - 1) ~/ 2] + cookTimes[middle]) / 2;
     final preferences = ref.watch(preferencesProvider);
     final themeMode = ref.watch(themeModeProvider);
-    final platformDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
-    final isDark = themeMode == ThemeMode.dark ||
+    final platformDark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final isDark =
+        themeMode == ThemeMode.dark ||
         (themeMode == ThemeMode.system && platformDark);
 
     return SproutScaffold(
       backgroundColor: Colors.transparent,
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          SproutSpacing.navClearance +
+              MediaQuery.paddingOf(context).bottom +
+              24,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Card with Artisanal Banner Collage safely inset from top status bar
             SafeArea(
               bottom: false,
-              left: true,
-              right: true,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 16.0),
-                child: Container(
-                  width: double.infinity,
+              child: Container(
+                margin: const EdgeInsets.only(top: 14),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                 decoration: BoxDecoration(
-                  color: SproutColors.surface,
-                  borderRadius: SproutRadii.card,
-                  border: Border.all(
-                    color: SproutColors.sage.withValues(alpha: 0.2),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: SproutColors.primaryInk.withValues(alpha: 0.04),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  color: SproutTint.mint.of(context),
+                  borderRadius: BorderRadius.circular(30),
                 ),
-                clipBehavior: Clip.antiAlias,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Top Decorative Banner
-                    Stack(
-                      clipBehavior: Clip.none,
+                    Row(
                       children: [
-                        SizedBox(
-                          height: 112,
-                          width: double.infinity,
-                          child: Image.asset(
-                            SproutAssets.bannerCollage,
-                            fit: BoxFit.cover,
+                        SproutIllustration(
+                          SproutAssets.mascotCooking,
+                          size: 74,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('My kitchen', style: SproutTypography.h2()),
+                              Text(
+                                median == null
+                                    ? 'Your cooking journal'
+                                    : 'Typical cook time · ${median.round()} min',
+                                style: SproutTypography.small(),
+                              ),
+                            ],
                           ),
                         ),
-                        // Soft scrim gradient overlay for contrast and theme transition
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.black.withValues(alpha: 0.08),
-                                  Colors.black.withValues(alpha: isDark ? 0.65 : 0.35),
-                                ],
-                              ),
+                        IconButton.filledTonal(
+                          tooltip: 'Appearance',
+                          style: IconButton.styleFrom(
+                            backgroundColor: SproutColors.surface.withValues(
+                              alpha: .75,
                             ),
+                            foregroundColor: SproutColors.primaryInk,
                           ),
-                        ),
-                        // Quick Dark / Light mode toggle placed gracefully on top-right of banner
-                        Positioned(
-                          top: 12,
-                          right: 12,
-                          child: SproutBouncyTap(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              ref.read(themeModeProvider.notifier).toggleDarkMode();
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? SproutColors.surface.withValues(alpha: 0.9)
-                                    : Colors.white.withValues(alpha: 0.92),
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.15),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                isDark
-                                    ? Icons.light_mode_rounded
-                                    : Icons.dark_mode_rounded,
-                                size: 18,
-                                color: isDark
-                                    ? SproutColors.butter
-                                    : SproutColors.sproutGreen,
-                              ),
-                            ),
-                          ),
-                        ),
-                        // Sprout Mascot Avatar overlapping the banner bottom
-                        Positioned(
-                          bottom: -28,
-                          left: 20,
-                          child: Container(
-                            width: 68,
-                            height: 68,
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: SproutColors.surface,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isDark
-                                    ? SproutColors.nightAccent
-                                    : SproutColors.sproutGreen,
-                                width: 2.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.12),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: Image.asset(
-                              SproutAssets.mascotWave,
-                              fit: BoxFit.contain,
-                            ),
+                          onPressed: () => _showThemeModeSheet(context, ref),
+                          icon: Icon(
+                            isDark
+                                ? Icons.dark_mode_rounded
+                                : Icons.light_mode_rounded,
+                            size: 20,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 34), // Clearance for overlapping avatar
-
-                    // Name, Bio, and Stats
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: SproutColors.surface.withValues(alpha: .76),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
                         children: [
-                          Text(
-                            'Chef Sprout 👋',
-                            style: GoogleFonts.fraunces(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
-                              letterSpacing: -0.3,
-                            ),
+                          Expanded(
+                            child: _buildStatItem('Saved', '$savedCount'),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Cooking with passion.',
-                            style: SproutTypography.body(
-                              color: SproutColors.secondaryInk,
-                            ),
-                            softWrap: true,
+                          const SizedBox(height: 28, child: VerticalDivider()),
+                          Expanded(
+                            child: _buildStatItem('Cooked', '$cookedCount'),
                           ),
-                          const SizedBox(height: 20),
-
-                          // Stats Row
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              Expanded(child: _buildStatItem('Saved', '$savedCount')),
-                              Container(
-                                height: 28,
-                                width: 1,
-                                color: SproutColors.sage.withValues(alpha: 0.3),
-                              ),
-                              Expanded(child: _buildStatItem('Cooked', '$cookedCount')),
-                              Container(
-                                height: 28,
-                                width: 1,
-                                color: SproutColors.sage.withValues(alpha: 0.3),
-                              ),
-                              Expanded(child: _buildStatItem('Collections', '$collectionsCount')),
-                            ],
+                          const SizedBox(height: 28, child: VerticalDivider()),
+                          Expanded(
+                            child: _buildStatItem(
+                              'Collections',
+                              '$collectionsCount',
+                            ),
                           ),
                         ],
                       ),
@@ -474,168 +443,153 @@ class ProfileScreen extends ConsumerWidget {
                 ),
               ),
             ),
-          ),
-              const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            // Section 6.4: Daily Macro & Nutrition Budgeting
+            DailyMacroBudgetCard(cookHistory: cookHistory),
+            const SizedBox(height: 24),
 
-              // Cooking Rhythm Insight
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: SproutColors.sproutGreen.withValues(alpha: 0.08),
-                  borderRadius: SproutRadii.borderMd,
-                  border: Border.all(
-                    color: SproutColors.sproutGreen.withValues(alpha: 0.2),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.auto_awesome_rounded, color: SproutColors.sproutGreen, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        cookedCount >= 3
-                            ? 'Cooking rhythm: Prefers quick 20-30 min meals · $cookedCount ${cookedCount == 1 ? 'recipe' : 'recipes'} made'
-                            : 'Cooking rhythm: Cook at least 3 recipes to build your personal rhythm 🌱',
-                        style: SproutTypography.caption(
-                          color: SproutColors.primaryInk,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 12, 16),
+              decoration: BoxDecoration(
+                color: SproutTint.peach.of(context).withValues(alpha: .55),
+                borderRadius: BorderRadius.circular(22),
               ),
-              const SizedBox(height: 24),
-
-              // Active Preferences Section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'Diet & Cooking Preferences',
-                      style: GoogleFonts.fraunces(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
-                        letterSpacing: -0.2,
-                      ),
-                      maxLines: 2,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => _showEditPreferencesSheet(context, ref),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      'Edit',
-                      style: SproutTypography.smallBold(
-                        color: isDark ? SproutColors.nightAccent : SproutColors.sproutGreen,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (preferences.isEmpty)
-                Text(
-                  'No dietary preferences set. Tap Edit to personalize.',
-                  style: SproutTypography.body(color: SproutColors.secondaryInk),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: preferences.map((p) {
-                    return Chip(
-                      label: Text(p),
-                      backgroundColor: SproutColors.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: SproutRadii.borderPill,
-                        side: BorderSide(
-                          color: SproutColors.sage.withValues(alpha: 0.35),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Diet & Cooking Preferences',
+                          style: TextStyle(
+                            fontFamily: 'Fraunces',
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? SproutColors.nightPrimaryInk
+                                : SproutColors.forestGreen,
+                            letterSpacing: -0.2,
+                          ),
+                          maxLines: 2,
                         ),
                       ),
-                    );
-                  }).toList(),
-                ),
-              const SizedBox(height: 28),
-
-              // Mockup Card 1: Core Navigation Tabs (matching mockup image)
-              _buildGroupedCard(
-                isDark: isDark,
-                items: [
-                  _buildMockupRowItem(
-                    icon: Icons.menu_book_outlined,
-                    title: 'My Recipes',
-                    onTap: () {
-                      if (onTabSwitch != null) {
-                        onTabSwitch!(3);
-                      } else {
-                        _showCookHistorySheet(context, cookHistory);
-                      }
-                    },
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () =>
+                            _showEditPreferencesSheet(context, ref),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Edit',
+                          style: SproutTypography.smallBold(
+                            color: isDark
+                                ? SproutColors.nightAccent
+                                : SproutColors.sproutGreen,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  _buildMockupRowItem(
-                    icon: Icons.shopping_bag_outlined,
-                    title: 'Shopping List',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ShoppingListScreen()),
+                  const SizedBox(height: 8),
+                  if (preferences.isEmpty)
+                    Text(
+                      'Choose diets, cuisines and foods to avoid.',
+                      style: SproutTypography.body(
+                        color: SproutColors.secondaryInk,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: preferences.map((p) {
+                        return Chip(
+                          label: Text(p),
+                          backgroundColor: SproutColors.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: SproutRadii.borderPill,
+                            side: BorderSide(
+                              color: SproutColors.sage.withValues(alpha: 0.35),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            // Kitchen tools
+            _buildGroupedCard(
+              isDark: isDark,
+              items: [
+                _buildSettingsRow(
+                  icon: Icons.shopping_bag_outlined,
+                  title: 'Shopping List',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ShoppingListScreen(),
                     ),
                   ),
-                  _buildMockupRowItem(
-                    icon: Icons.speed_outlined,
-                    title: 'Nutrition Goals',
-                    onTap: () => _showNutritionGoalsSheet(context),
-                  ),
-                  _buildMockupRowItem(
-                    icon: Icons.notifications_none_rounded,
-                    title: 'Reminders',
-                    onTap: () => _showRemindersSheet(context),
-                  ),
-                  _buildMockupRowItem(
-                    icon: Icons.settings_outlined,
-                    title: 'Settings',
-                    showDivider: false,
-                    onTap: () => _showSettingsSheet(context, ref),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
+                ),
+                _buildSettingsRow(
+                  icon: Icons.speed_outlined,
+                  title: 'Nutrition Goals',
+                  onTap: () => _showNutritionGoalsSheet(context),
+                ),
+                _buildSettingsRow(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'Reminders',
+                  onTap: () => _showRemindersSheet(context),
+                ),
+                _buildSettingsRow(
+                  icon: Icons.settings_outlined,
+                  title: 'Settings',
+                  showDivider: false,
+                  onTap: () => _showSettingsSheet(context, ref),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
 
-              // Mockup Card 2: Kitchen Management
-              _buildGroupedCard(
-                isDark: isDark,
-                items: [
-                  _buildMockupRowItem(
-                    icon: Icons.kitchen_rounded,
-                    title: 'Kitchen Staples',
-                    onTap: () => PantryStaplesSheet.show(context),
-                  ),
-                  _buildMockupRowItem(
-                    icon: Icons.history_rounded,
-                    title: 'Cook History',
-                    showDivider: false,
-                    onTap: () => _showCookHistorySheet(context, cookHistory),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            // Kitchen history and staples
+            _buildGroupedCard(
+              isDark: isDark,
+              items: [
+                _buildSettingsRow(
+                  icon: Icons.kitchen_rounded,
+                  title: 'Kitchen Staples',
+                  onTap: () => PantryStaplesSheet.show(context),
+                ),
+                _buildSettingsRow(
+                  icon: Icons.history_rounded,
+                  title: 'Cook History',
+                  showDivider: false,
+                  onTap: () => _showCookHistorySheet(context, cookHistory),
+                ),
+              ],
+            ),
+          ],
         ),
+      ),
     );
   }
 
   String _getThemeSubtitle(ThemeMode mode) {
     switch (mode) {
       case ThemeMode.system:
-        final platformDark = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+        final platformDark =
+            WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+            Brightness.dark;
         return 'System Default (${platformDark ? "Dark" : "Light"})';
       case ThemeMode.light:
         return 'Light Mode (Cream & Sage)';
@@ -656,7 +610,9 @@ class ProfileScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             decoration: BoxDecoration(
               color: SproutColors.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -677,7 +633,9 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   'Choose how Sprout looks while you cook and explore recipes.',
-                  style: SproutTypography.caption(color: SproutColors.secondaryInk),
+                  style: SproutTypography.caption(
+                    color: SproutColors.secondaryInk,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 _buildThemeOptionTile(
@@ -687,7 +645,8 @@ class ProfileScreen extends ConsumerWidget {
                   currentMode: currentMode,
                   icon: Icons.brightness_auto_rounded,
                   title: 'System Default',
-                  subtitle: 'Automatically matches your device dark/light setting',
+                  subtitle:
+                      'Automatically matches your device dark/light setting',
                 ),
                 _buildThemeOptionTile(
                   ctx: ctx,
@@ -696,7 +655,8 @@ class ProfileScreen extends ConsumerWidget {
                   currentMode: currentMode,
                   icon: Icons.light_mode_rounded,
                   title: 'Light Mode',
-                  subtitle: 'Warm artisanal cream canvas with sage green accents',
+                  subtitle:
+                      'Warm artisanal cream canvas with sage green accents',
                 ),
                 _buildThemeOptionTile(
                   ctx: ctx,
@@ -705,7 +665,8 @@ class ProfileScreen extends ConsumerWidget {
                   currentMode: currentMode,
                   icon: Icons.dark_mode_rounded,
                   title: 'Dark Mode',
-                  subtitle: 'Deep kitchen emerald night canvas with mint accents',
+                  subtitle:
+                      'Deep kitchen emerald night canvas with mint accents',
                 ),
                 const SizedBox(height: 12),
               ],
@@ -759,7 +720,9 @@ class ProfileScreen extends ConsumerWidget {
               ),
               child: Icon(
                 icon,
-                color: isSelected ? SproutColors.accent : SproutColors.primaryInk,
+                color: isSelected
+                    ? SproutColors.accent
+                    : SproutColors.primaryInk,
                 size: 20,
               ),
             ),
@@ -771,12 +734,16 @@ class ProfileScreen extends ConsumerWidget {
                   Text(
                     title,
                     style: SproutTypography.body(
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w600,
                     ),
                   ),
                   Text(
                     subtitle,
-                    style: SproutTypography.small(color: SproutColors.secondaryInk),
+                    style: SproutTypography.small(
+                      color: SproutColors.secondaryInk,
+                    ),
                   ),
                 ],
               ),
@@ -799,7 +766,9 @@ class ProfileScreen extends ConsumerWidget {
         Text(
           value,
           style: SproutTypography.h2().copyWith(
-            color: SproutColors.isDarkMode ? Colors.white : SproutColors.sproutGreen,
+            color: SproutColors.isDarkMode
+                ? Colors.white
+                : SproutColors.sproutGreen,
             fontSize: 22,
           ),
         ),
@@ -837,14 +806,11 @@ class ProfileScreen extends ConsumerWidget {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: items,
-      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: items),
     );
   }
 
-  Widget _buildMockupRowItem({
+  Widget _buildSettingsRow({
     required IconData icon,
     required String title,
     String? subtitle,
@@ -875,27 +841,35 @@ class ProfileScreen extends ConsumerWidget {
                     child: subtitle == null
                         ? Text(
                             title,
-                            style: SproutTypography.body(fontWeight: FontWeight.w600).copyWith(
-                              fontSize: 16,
-                              color: SproutColors.primaryInk,
-                              letterSpacing: -0.2,
-                            ),
+                            style:
+                                SproutTypography.body(
+                                  fontWeight: FontWeight.w600,
+                                ).copyWith(
+                                  fontSize: 16,
+                                  color: SproutColors.primaryInk,
+                                  letterSpacing: -0.2,
+                                ),
                           )
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 title,
-                                style: SproutTypography.body(fontWeight: FontWeight.w600).copyWith(
-                                  fontSize: 16,
-                                  color: SproutColors.primaryInk,
-                                  letterSpacing: -0.2,
-                                ),
+                                style:
+                                    SproutTypography.body(
+                                      fontWeight: FontWeight.w600,
+                                    ).copyWith(
+                                      fontSize: 16,
+                                      color: SproutColors.primaryInk,
+                                      letterSpacing: -0.2,
+                                    ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 subtitle,
-                                style: SproutTypography.small(color: SproutColors.secondaryInk),
+                                style: SproutTypography.small(
+                                  color: SproutColors.secondaryInk,
+                                ),
                               ),
                             ],
                           ),
@@ -922,147 +896,116 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  void _showRemindersSheet(BuildContext context) {
-    showModalBottomSheet(
+  Future<void> _showRemindersSheet(BuildContext context) async {
+    final service = SproutNotificationService();
+    final values = {
+      for (final kind in KitchenAlert.values) kind: await service.enabled(kind),
+    };
+    if (!context.mounted) return;
+    final sessions = ProviderScope.containerOf(context);
+    bool busy = false;
+    String? error;
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setSheetState) {
+        builder: (ctx, update) {
+          Widget tile(
+            KitchenAlert kind,
+            String title,
+            String subtitle,
+            IconData icon,
+          ) => SwitchListTile(
+            secondary: Icon(icon),
+            title: Text(title, style: SproutTypography.bodyBold()),
+            subtitle: Text(subtitle),
+            value: values[kind]!,
+            onChanged: busy
+                ? null
+                : (value) async {
+                    update(() {
+                      busy = true;
+                      error = null;
+                    });
+                    try {
+                      if (await service.setAlert(kind, value)) {
+                        values[kind] = value;
+                        if (kind == KitchenAlert.timers && ctx.mounted) {
+                          final session = await sessions.read(
+                            cookSessionProvider.future,
+                          );
+                          if (session != null) {
+                            for (final timer in [
+                              session.stepTimer,
+                              ...session.timers,
+                            ].nonNulls) {
+                              service.syncTimer(
+                                timer,
+                                recipeTitle: session.recipe.displayTitle,
+                              );
+                            }
+                          }
+                        }
+                      } else {
+                        error = 'Allow notifications in system settings to use reminders.';
+                      }
+                    } catch (_) {
+                      error = 'Could not update reminders. Please try again.';
+                    }
+                    if (ctx.mounted) update(() => busy = false);
+                  },
+          );
           return SafeArea(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              decoration: BoxDecoration(
-                color: SproutColors.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: SproutColors.sage.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SproutFrost(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 16,
+                    horizontal: 6,
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Reminders 🔔', style: SproutTypography.h3()),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(ctx).pop(),
+                      Text('Reminders', style: SproutTypography.h3()),
+                      if (!kIsWeb &&
+                          defaultTargetPlatform == TargetPlatform.android) ...[
+                        tile(
+                          KitchenAlert.dinner,
+                          'Dinner inspiration',
+                          'Daily around 6:30 PM',
+                          Icons.dinner_dining_rounded,
+                        ),
+                        tile(
+                          KitchenAlert.groceries,
+                          'Weekend groceries',
+                          'Saturday around 10 AM',
+                          Icons.shopping_basket_outlined,
+                        ),
+                      ],
+                      tile(
+                        KitchenAlert.timers,
+                        'Cooking timers',
+                        defaultTargetPlatform == TargetPlatform.android
+                            ? 'Live countdown and finish alert'
+                            : 'Finish alert',
+                        Icons.timer_outlined,
+                      ),
+                      if (error != null) Text(error!),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Done'),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Stay consistent with thoughtful culinary notifications.',
-                    style: SproutTypography.caption(color: SproutColors.secondaryInk),
-                  ),
-                  const SizedBox(height: 18),
-                  _buildReminderTile(
-                    title: 'Daily Dinner Inspiration',
-                    time: '6:30 PM everyday',
-                    initialValue: true,
-                    icon: Icons.dinner_dining_rounded,
-                  ),
-                  const SizedBox(height: 10),
-                  _buildReminderTile(
-                    title: 'Weekend Grocery Trip',
-                    time: 'Saturday 10:00 AM',
-                    initialValue: true,
-                    icon: Icons.shopping_bag_outlined,
-                  ),
-                  const SizedBox(height: 10),
-                  _buildReminderTile(
-                    title: 'Cooking Step Timers',
-                    time: 'Alerts & sound chimes',
-                    initialValue: true,
-                    icon: Icons.timer_outlined,
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SproutColors.sproutGreen,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        elevation: 0,
-                      ),
-                      onPressed: () {
-                        HapticFeedback.mediumImpact();
-                        Navigator.of(ctx).pop();
-                      },
-                      child: Text(
-                        'Done',
-                        style: SproutTypography.bodyBold(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
+                ),
               ),
             ),
           );
         },
       ),
-    );
-  }
-
-  Widget _buildReminderTile({
-    required String title,
-    required String time,
-    required bool initialValue,
-    required IconData icon,
-  }) {
-    return StatefulBuilder(
-      builder: (context, setState) {
-        bool value = initialValue;
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: SproutColors.canvas,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: SproutColors.sage.withValues(alpha: 0.18),
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: SproutColors.sproutGreen, size: 22),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: SproutTypography.body(fontWeight: FontWeight.w600)),
-                    Text(time, style: SproutTypography.small(color: SproutColors.secondaryInk)),
-                  ],
-                ),
-              ),
-              Switch.adaptive(
-                value: value,
-                activeTrackColor: SproutColors.sproutGreen,
-                activeThumbColor: Colors.white,
-                onChanged: (newVal) {
-                  setState(() => value = newVal);
-                },
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 
@@ -1106,7 +1049,9 @@ class ProfileScreen extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 'Personal daily macro targets based on your dietary pattern.',
-                style: SproutTypography.caption(color: SproutColors.secondaryInk),
+                style: SproutTypography.caption(
+                  color: SproutColors.secondaryInk,
+                ),
               ),
               const SizedBox(height: 18),
               Row(
@@ -1173,7 +1118,9 @@ class ProfileScreen extends ConsumerWidget {
                   onPressed: () {
                     Navigator.of(ctx).pop();
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const MealPlannerScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const MealPlannerScreen(),
+                      ),
                     );
                   },
                 ),
@@ -1197,9 +1144,7 @@ class ProfileScreen extends ConsumerWidget {
       decoration: BoxDecoration(
         color: SproutColors.canvas,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: color.withValues(alpha: 0.25),
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1212,12 +1157,20 @@ class ProfileScreen extends ConsumerWidget {
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
               const SizedBox(width: 6),
-              Text(label, style: SproutTypography.smallBold(color: SproutColors.secondaryInk)),
+              Text(
+                label,
+                style: SproutTypography.smallBold(
+                  color: SproutColors.secondaryInk,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 6),
           Text(target, style: SproutTypography.h3().copyWith(fontSize: 20)),
-          Text(unit, style: SproutTypography.caption(color: SproutColors.secondaryInk)),
+          Text(
+            unit,
+            style: SproutTypography.caption(color: SproutColors.secondaryInk),
+          ),
         ],
       ),
     );
@@ -1261,7 +1214,7 @@ class ProfileScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              _buildMockupRowItem(
+              _buildSettingsRow(
                 icon: Icons.contrast_rounded,
                 title: 'Appearance & Theme',
                 subtitle: _getThemeSubtitle(ref.watch(themeModeProvider)),
@@ -1270,7 +1223,7 @@ class ProfileScreen extends ConsumerWidget {
                   _showThemeModeSheet(context, ref);
                 },
               ),
-              _buildMockupRowItem(
+              _buildSettingsRow(
                 icon: Icons.info_outline_rounded,
                 title: 'About Sprout',
                 onTap: () {
@@ -1278,7 +1231,7 @@ class ProfileScreen extends ConsumerWidget {
                   _showAboutSproutSheet(context);
                 },
               ),
-              _buildMockupRowItem(
+              _buildSettingsRow(
                 icon: Icons.description_outlined,
                 title: 'Terms & Conditions',
                 showDivider: false,
@@ -1296,7 +1249,9 @@ class ProfileScreen extends ConsumerWidget {
   }
 
   void _showAboutSproutSheet(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
+    final isDark =
+        Theme.of(context).brightness == Brightness.dark ||
+        SproutColors.isDarkMode;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1346,18 +1301,26 @@ class ProfileScreen extends ConsumerWidget {
                       const SizedBox(height: 12),
                       Text(
                         'Sprout · Culinary Companion',
-                        style: GoogleFonts.fraunces(
+                        style: TextStyle(
+                          fontFamily: 'Fraunces',
                           fontSize: 22,
                           fontWeight: FontWeight.w700,
-                          color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
+                          color: isDark
+                              ? SproutColors.nightPrimaryInk
+                              : SproutColors.forestGreen,
                           letterSpacing: -0.3,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
-                          color: SproutColors.sproutGreen.withValues(alpha: 0.12),
+                          color: SproutColors.sproutGreen.withValues(
+                            alpha: 0.12,
+                          ),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
@@ -1372,14 +1335,13 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 24),
-                Text(
-                  'About Sprout',
-                  style: SproutTypography.bodyBold(),
-                ),
+                Text('About Sprout', style: SproutTypography.bodyBold()),
                 const SizedBox(height: 8),
                 Text(
                   'Sprout is your intelligent culinary assistant designed to bring joy, creativity, and ease to home cooking. By combining smart ingredient recognition, AI-powered substitutions, and nutritional science, Sprout turns whatever is in your kitchen into delicious, wholesome meals.',
-                  style: SproutTypography.body(color: SproutColors.secondaryInk),
+                  style: SproutTypography.body(
+                    color: SproutColors.secondaryInk,
+                  ),
                 ),
                 const SizedBox(height: 20),
                 Text(
@@ -1475,7 +1437,9 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Text(
                   'Last updated: October 2026',
-                  style: SproutTypography.caption(color: SproutColors.secondaryInk),
+                  style: SproutTypography.caption(
+                    color: SproutColors.secondaryInk,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 _buildTermsSection(
@@ -1515,7 +1479,10 @@ class ProfileScreen extends ConsumerWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text('I Understand', style: TextStyle(fontWeight: FontWeight.w700)),
+                    child: const Text(
+                      'I Understand',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1550,9 +1517,17 @@ class ProfileScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: SproutTypography.body(fontWeight: FontWeight.w700)),
+                Text(
+                  title,
+                  style: SproutTypography.body(fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 2),
-                Text(description, style: SproutTypography.small(color: SproutColors.secondaryInk)),
+                Text(
+                  description,
+                  style: SproutTypography.small(
+                    color: SproutColors.secondaryInk,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1561,16 +1536,16 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildTermsSection({
-    required String title,
-    required String body,
-  }) {
+  Widget _buildTermsSection({required String title, required String body}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: SproutTypography.body(fontWeight: FontWeight.w700)),
+          Text(
+            title,
+            style: SproutTypography.body(fontWeight: FontWeight.w700),
+          ),
           const SizedBox(height: 4),
           Text(
             body,

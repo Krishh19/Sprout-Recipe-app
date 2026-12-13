@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../../design/colors.dart';
 import '../../../design/components/sprout_bouncy_tap.dart';
 import '../../../design/radii.dart';
@@ -173,7 +172,8 @@ class ScannerTopBar extends StatelessWidget {
             child: Text(
               'sprout',
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.fraunces(
+              style: TextStyle(
+                fontFamily: 'Fraunces',
                 color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.5,

@@ -1,3 +1,5 @@
+import 'nutrition_info.dart';
+
 class CookHistoryItem {
   final String id;
   final String recipeId;
@@ -8,6 +10,8 @@ class CookHistoryItem {
   final DateTime cookedAt;
   final int rating;
   final String difficulty;
+  final NutritionInfo? nutritionPerServing;
+  final int? portions;
 
   const CookHistoryItem({
     required this.id,
@@ -19,6 +23,8 @@ class CookHistoryItem {
     required this.cookedAt,
     this.rating = 0,
     this.difficulty = '',
+    this.nutritionPerServing,
+    this.portions,
   });
 
   Map<String, dynamic> toJson() {
@@ -32,6 +38,8 @@ class CookHistoryItem {
       'cooked_at': cookedAt.toIso8601String(),
       'rating': rating,
       'difficulty': difficulty,
+      'nutrition': nutritionPerServing?.toJson(),
+      'portions': portions,
     };
   }
 
@@ -48,6 +56,12 @@ class CookHistoryItem {
           : DateTime.now(),
       rating: (json['rating'] as num?)?.toInt() ?? 0,
       difficulty: json['difficulty']?.toString() ?? '',
+      nutritionPerServing: switch (json['nutrition']) {
+        final Map<String, dynamic> nutrition => NutritionInfo.fromJson(nutrition),
+        _ => null,
+      },
+      portions: (json['portions'] as num?)?.toInt(),
+
     );
   }
 }

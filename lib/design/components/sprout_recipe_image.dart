@@ -1,7 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
+
 import '../colors.dart';
+import 'sprout_illustration.dart';
 import '../food_image_helper.dart';
 import '../radii.dart';
 import '../sprout_assets.dart';
@@ -32,28 +34,57 @@ class SproutRecipeImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final effectiveRadius = borderRadius ?? BorderRadius.zero;
+    const offlinePhotos = {
+      'Paneer Butter Masala': 'paneer',
+      'Garlic Spinach Dal (Palak Dal)': 'dal',
+      'Crispy Aloo Jeera': 'aloo',
+      'High-Protein Sprouted Moong Salad': 'moong',
+      'Masala Karela Recipe': 'karela',
+    };
+    final bundled = offlinePhotos[title];
+    if (bundled != null &&
+        Uri.tryParse(imageUrl ?? '')?.host == 'images.unsplash.com') {
+      return ClipRRect(
+        borderRadius: effectiveRadius,
+        child: Image.asset(
+          'assets/recipes/$bundled.webp',
+          width: width,
+          height: height,
+          fit: fit,
+          excludeFromSemantics: true,
+        ),
+      );
+    }
+    final ingredient = SproutIngredientAssets.resolve(title ?? '');
+    final tint =
+        SproutTint.values[(ingredient ?? title ?? cuisine).hashCode %
+            SproutTint.values.length];
     final fallbackWidget = ClipRRect(
       borderRadius: effectiveRadius,
       child: Container(
         width: width,
         height: height,
-        color: SproutColors.sage.withValues(alpha: 0.08),
-        child: Image.asset(
-          SproutAssets.imageNotFound,
-          width: width,
-          height: height,
-          fit: fit,
-          errorBuilder: (context, error, stackTrace) => CuisinePlaceholder(
-            cuisine: cuisine,
+        color: tint.of(context),
+        child: Transform.scale(
+          scale: ingredient == null ? 0.86 : 1.65,
+          child: Image.asset(
+            ingredient ?? SproutAssets.mascotCooking,
             width: width,
             height: height,
-            borderRadius: effectiveRadius,
-            isCompact: (height != null && height! <= 90),
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) => CuisinePlaceholder(
+              cuisine: cuisine,
+              width: width,
+              height: height,
+              borderRadius: effectiveRadius,
+              isCompact: (height != null && height! <= 90),
+            ),
           ),
         ),
       ),
     );
 
+    if (imageUrl == null || imageUrl!.trim().isEmpty) return fallbackWidget;
     final validUrl = FoodImageHelper.getValidImageUrl(
       originalUrl: imageUrl,
       title: title ?? '',
@@ -64,6 +95,15 @@ class SproutRecipeImage extends StatelessWidget {
       return fallbackWidget;
     }
 
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final logicalWidth = (width != null && width!.isFinite && width! > 0)
+        ? width!
+        : (isDetail ? 400.0 : 180.0);
+    final computedCacheWidth = (logicalWidth * dpr).round().clamp(
+      isDetail ? 480 : 240,
+      isDetail ? 800 : 380,
+    );
+
     return ClipRRect(
       borderRadius: effectiveRadius,
       child: CachedNetworkImage(
@@ -71,12 +111,16 @@ class SproutRecipeImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
-        memCacheWidth: isDetail ? 1200 : (width != null && width! <= 200 ? 300 : 500),
-        fadeInDuration: const Duration(milliseconds: 250),
+        memCacheWidth: computedCacheWidth,
+        fadeInDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
         fadeInCurve: Curves.easeOut,
         placeholder: (context, _) {
-          final isTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
-          if (isTest) {
+          final isTest = WidgetsBinding.instance.runtimeType
+              .toString()
+              .contains('Test');
+          if (isTest || MediaQuery.disableAnimationsOf(context)) {
             return fallbackWidget;
           }
           return Shimmer.fromColors(
@@ -113,10 +157,14 @@ class CuisinePlaceholder extends StatelessWidget {
 
   Color _getCuisineTint(String c) {
     final lower = c.toLowerCase();
-    if (lower.contains('north indian') || lower.contains('punjabi') || lower.contains('mughlai')) {
+    if (lower.contains('north indian') ||
+        lower.contains('punjabi') ||
+        lower.contains('mughlai')) {
       return const Color(0xFFFFF3E0); // Warm saffron/amber tint
     }
-    if (lower.contains('south indian') || lower.contains('kerala') || lower.contains('tamil')) {
+    if (lower.contains('south indian') ||
+        lower.contains('kerala') ||
+        lower.contains('tamil')) {
       return const Color(0xFFE8F5E9); // Fresh banana-leaf sage tint
     }
     if (lower.contains('italian') || lower.contains('mexican')) {
@@ -125,7 +173,9 @@ class CuisinePlaceholder extends StatelessWidget {
     if (lower.contains('dessert') || lower.contains('sweet')) {
       return const Color(0xFFFFF8E1); // Soft vanilla tint
     }
-    if (lower.contains('asian') || lower.contains('chinese') || lower.contains('thai')) {
+    if (lower.contains('asian') ||
+        lower.contains('chinese') ||
+        lower.contains('thai')) {
       return const Color(0xFFE0F2F1); // Teal herbal tint
     }
     return SproutColors.sage.withValues(alpha: 0.15);
@@ -183,7 +233,10 @@ class CuisinePlaceholder extends StatelessWidget {
                 if (!isCompact) ...[
                   const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: SproutColors.surface.withValues(alpha: 0.85),
                       borderRadius: SproutRadii.borderPill,

@@ -62,3 +62,6 @@ key.properties
 Sprout.apk
 sprout.apk
 android/build/reports/
+
+# Local recipe image backups and compression cache
+.sprout-images/

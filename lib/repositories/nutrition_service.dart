@@ -15,19 +15,24 @@ class NutritionService {
   NutritionService({String? apiKey})
       : _apiKey = apiKey ?? AppConfig.geminiApiKey;
 
-  Future<NutritionInfo> getNutrition(Recipe recipe) async {
-    final cacheKey = 'sprout_nutrition_${recipe.slug ?? recipe.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+  String _cacheKey(Recipe recipe) =>
+      'sprout_nutrition_${recipe.slug ?? recipe.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
 
+  Future<NutritionInfo?> cachedNutrition(Recipe recipe) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final cachedJson = prefs.getString(cacheKey);
-      if (cachedJson != null) {
-        final map = jsonDecode(cachedJson) as Map<String, dynamic>;
-        return NutritionInfo.fromJson(map);
-      }
-    } catch (e) {
-      debugPrint('Nutrition cache read warning: $e');
+      final cached = prefs.getString(_cacheKey(recipe));
+      if (cached != null) return NutritionInfo.fromJson(jsonDecode(cached));
+    } catch (error) {
+      debugPrint('Nutrition cache read warning: $error');
     }
+    return null;
+  }
+
+  Future<NutritionInfo> getNutrition(Recipe recipe) async {
+    final cacheKey = _cacheKey(recipe);
+    final cached = await cachedNutrition(recipe);
+    if (cached != null) return cached;
 
     // 1. Primary: Use secure Supabase Edge Function 'sprout-ai' (Groq Qwen 3.8 / Gemini server-side)
     try {

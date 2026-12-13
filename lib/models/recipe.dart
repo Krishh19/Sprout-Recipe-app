@@ -310,12 +310,6 @@ class RecipeTitleCleaner {
       final parts = text.split(' | ');
       mainPart = parts[0].trim();
       subPart = parts.sublist(1).join(' · ').trim();
-    } else if (text.contains('-') && !text.contains('-Style')) {
-      final idx = text.indexOf('-');
-      if (idx > 3 && idx < text.length - 3) {
-        mainPart = text.substring(0, idx).trim();
-        subPart = text.substring(idx + 1).trim();
-      }
     }
 
     // 3. Normalize "Style" -> "Style" with hyphen (e.g. "Parsi Style" -> "Parsi-Style")

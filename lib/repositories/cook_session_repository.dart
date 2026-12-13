@@ -1,22 +1,33 @@
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/cook_session.dart';
 
 /// Persists the active cooking session (recipe + step) so cooking
 /// can be resumed after leaving the app or navigating away.
 class CookSessionRepository {
   static const String _key = 'sprout_active_cook_session';
+  Future<void> _pendingWrite = Future.value();
 
-  Future<void> saveSession(CookSession session) async {
-    try {
+  Future<void> _write(Future<void> Function(SharedPreferences) mutate) {
+    final write = _pendingWrite.then((_) async {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key, jsonEncode(session.toJson()));
-    } catch (_) {
-      // Storage unavailable — session simply won't persist
-    }
+      await mutate(prefs);
+    });
+    _pendingWrite = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return _pendingWrite;
   }
 
+  Future<void> saveSession(CookSession session) => _write(
+    (prefs) async => prefs.setString(_key, jsonEncode(session.toJson())),
+  );
+
   Future<CookSession?> fetchSession() async {
+    await _pendingWrite;
     String? raw;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -33,12 +44,5 @@ class CookSessionRepository {
     }
   }
 
-  Future<void> clearSession() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_key);
-    } catch (_) {
-      // Nothing to clear
-    }
-  }
+  Future<void> clearSession() => _write((prefs) async => prefs.remove(_key));
 }

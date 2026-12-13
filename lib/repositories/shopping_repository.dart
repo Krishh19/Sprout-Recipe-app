@@ -1,6 +1,9 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../core/supabase_client.dart';
 import '../design/sprout_ingredient_formatter.dart';
 import '../models/recipe.dart';
@@ -45,7 +48,10 @@ class ShoppingRepository {
     return items;
   }
 
-  Future<List<ShoppingItem>> addItems(List<String> names, {String? recipeTitle}) async {
+  Future<List<ShoppingItem>> addItems(
+    List<String> names, {
+    String? recipeTitle,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final items = await fetchItems();
 
@@ -53,7 +59,7 @@ class ShoppingRepository {
         ? RecipeTitleCleaner.clean(recipeTitle).displayTitle
         : null;
 
-    final newItems = <ShoppingItem>[];
+    final changedIds = <String>{};
     for (var rawName in names) {
       if (rawName.trim().isEmpty) continue;
       final parsed = SproutIngredientFormatter.parseIngredient(rawName);
@@ -61,13 +67,16 @@ class ShoppingRepository {
       if (primaryName.isEmpty) continue;
 
       // Duplicate detection & merging for unbought items
-      final existingIdx = items.indexWhere((it) =>
-          it.name.toLowerCase() == primaryName.toLowerCase() && !it.isBought);
+      final existingIdx = items.indexWhere(
+        (it) =>
+            it.name.toLowerCase() == primaryName.toLowerCase() && !it.isBought,
+      );
 
       if (existingIdx != -1) {
         final existing = items[existingIdx];
         final existingRecipe = existing.recipeTitle;
-        final alreadyLinked = existingRecipe != null &&
+        final alreadyLinked =
+            existingRecipe != null &&
             cleanTitle != null &&
             existingRecipe.toLowerCase().contains(cleanTitle.toLowerCase());
 
@@ -86,27 +95,34 @@ class ShoppingRepository {
             existing.unit != null &&
             existing.unit == parsed.unit) {
           mergedAmount = existing.numericAmount! + parsed.numericAmount!;
-          mergedQuantity = '${SproutIngredientFormatter.formatCombinedQuantity(mergedAmount, existing.unit)} total';
+          mergedQuantity =
+              '${SproutIngredientFormatter.formatCombinedQuantity(mergedAmount, existing.unit)} total';
         } else if (parsed.displayQuantity.isNotEmpty &&
             parsed.displayQuantity != 'As needed') {
           if (mergedQuantity.isNotEmpty && mergedQuantity != 'As needed') {
-            mergedQuantity = '$mergedQuantity + ${parsed.displayQuantity} total';
+            mergedQuantity =
+                '$mergedQuantity + ${parsed.displayQuantity} total';
           } else {
             mergedQuantity = parsed.displayQuantity;
           }
         }
 
+        changedIds.add(existing.id);
         items[existingIdx] = existing.copyWith(
-          displayQuantity: mergedQuantity.isNotEmpty ? mergedQuantity : existing.displayQuantity,
+          displayQuantity: mergedQuantity.isNotEmpty
+              ? mergedQuantity
+              : existing.displayQuantity,
           recipeTitle: mergedRecipe,
-          recipeCount: alreadyLinked ? existing.recipeCount : existing.recipeCount + 1,
+          recipeCount: alreadyLinked
+              ? existing.recipeCount
+              : existing.recipeCount + 1,
           numericAmount: mergedAmount ?? existing.numericAmount,
         );
         continue;
       }
 
       final item = ShoppingItem(
-        id: 'shop-${DateTime.now().microsecondsSinceEpoch}-${newItems.length}',
+        id: 'shop-${DateTime.now().microsecondsSinceEpoch}-${changedIds.length}',
         name: primaryName,
         displayQuantity: parsed.displayQuantity,
         recipeTitle: cleanTitle,
@@ -117,24 +133,46 @@ class ShoppingRepository {
         isBought: false,
         createdAt: DateTime.now(),
       );
-      newItems.add(item);
+      changedIds.add(item.id);
       items.insert(0, item);
     }
 
     final jsonList = items.map((i) => jsonEncode(i.toJson())).toList();
-    await prefs.setStringList(_key, jsonList);
+    if (!await prefs.setStringList(_key, jsonList)) {
+      throw StateError('Could not save shopping list');
+    }
 
     try {
       final user = SupabaseService.client.auth.currentUser;
-      if (user != null && newItems.isNotEmpty) {
-        for (var it in newItems) {
-          await SupabaseService.client.from('shopping_list').insert({
-            'id': it.id,
-            'user_id': user.id,
-            'name': it.name,
-            'recipe_title': it.recipeTitle,
-            'is_bought': false,
-          });
+      if (user != null && changedIds.isNotEmpty) {
+        final rows = [
+          for (final item in items)
+            if (changedIds.contains(item.id))
+              {
+                ...item.toJson(),
+                'user_id': user.id,
+                'created_at': item.createdAt.toUtc().toIso8601String(),
+              },
+        ];
+        final table = SupabaseService.client.from('shopping_list');
+        try {
+          await table.upsert(rows, onConflict: 'id');
+        } on PostgrestException catch (error) {
+          // Older installations can still save the original fields until upgraded.
+          if (error.code != 'PGRST204' && error.code != '42703') rethrow;
+          const legacy = {
+            'id',
+            'user_id',
+            'name',
+            'recipe_title',
+            'is_bought',
+            'created_at',
+          };
+          await table.upsert([
+            for (final row in rows)
+              Map<String, dynamic>.from(row)
+                ..removeWhere((key, _) => !legacy.contains(key)),
+          ], onConflict: 'id');
         }
       }
     } catch (e) {

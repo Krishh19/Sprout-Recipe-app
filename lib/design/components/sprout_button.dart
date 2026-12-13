@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../colors.dart';
 import '../motion.dart';
-import '../radii.dart';
+
 import '../sprout_haptics.dart';
 import '../typography.dart';
 
@@ -24,7 +24,7 @@ class SproutButton extends StatefulWidget {
     this.variant = SproutButtonVariant.primary,
     this.icon,
     this.isLoading = false,
-    this.height = 52.0,
+    this.height = 48.0,
     this.width,
   });
 
@@ -57,7 +57,7 @@ class _SproutButtonState extends State<SproutButton> {
 
     switch (widget.variant) {
       case SproutButtonVariant.primary:
-        bg = isDark ? const Color(0xFF254B36) : SproutColors.forestGreen;
+        bg = isDark ? const Color(0xFF21624A) : SproutColors.forestGreen;
         fg = Colors.white;
         break;
       case SproutButtonVariant.secondary:
@@ -80,78 +80,85 @@ class _SproutButtonState extends State<SproutButton> {
         break;
     }
 
-    return Semantics(
-      button: true,
-      enabled: widget.onPressed != null,
-      label: widget.label,
-      child: GestureDetector(
-        onTapDown: (_) => _setPressed(true),
-        onTapUp: (_) => _setPressed(false),
-        onTapCancel: () => _setPressed(false),
-        child: AnimatedScale(
-          scale: _isPressed ? 0.97 : 1.0,
-          duration: SproutMotion.fast,
-          curve: SproutMotion.emphasized,
-          child: AnimatedContainer(
-            duration: SproutMotion.fast,
-            height: widget.height,
-            width: widget.width,
-            decoration: ShapeDecoration(
-              color: widget.onPressed == null ? bg.withValues(alpha: 0.5) : bg,
-              shape: SproutRadii.squircleButton(
-                side: border != null ? border.top : BorderSide.none,
+    return Align(
+      heightFactor: 1,
+      widthFactor: 1,
+      child: Semantics(
+        button: true,
+        enabled: _isInteractive,
+        label: widget.label,
+        child: GestureDetector(
+          onTapDown: (_) => _setPressed(true),
+          onTapUp: (_) => _setPressed(false),
+          onTapCancel: () => _setPressed(false),
+          child: AnimatedScale(
+            scale: _isPressed ? 0.97 : 1.0,
+            duration: SproutMotion.scaled(context, SproutMotion.fast),
+            curve: SproutMotion.emphasized,
+            child: AnimatedContainer(
+              duration: SproutMotion.scaled(context, SproutMotion.fast),
+              height: widget.height,
+              width: widget.width,
+              decoration: ShapeDecoration(
+                color: widget.onPressed == null
+                    ? bg.withValues(alpha: 0.5)
+                    : bg,
+                shape: StadiumBorder(
+                  side: border != null ? border.top : BorderSide.none,
+                ),
+                shadows:
+                    widget.variant == SproutButtonVariant.primary &&
+                        widget.onPressed != null
+                    ? [
+                        BoxShadow(
+                          color:
+                              (isDark
+                                      ? SproutColors.nightAccent
+                                      : SproutColors.forestGreen)
+                                  .withValues(alpha: isDark ? 0.28 : 0.20),
+                          blurRadius: 0,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
               ),
-              shadows:
-                  widget.variant == SproutButtonVariant.primary &&
-                      widget.onPressed != null
-                  ? [
-                      BoxShadow(
-                        color:
-                            (isDark
-                                    ? SproutColors.nightAccent
-                                    : SproutColors.forestGreen)
-                                .withValues(alpha: isDark ? 0.28 : 0.20),
-                        blurRadius: 14,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: _isInteractive ? widget.onPressed : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Center(
-                    child: widget.isLoading
-                        ? SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(fg),
-                            ),
-                          )
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              if (widget.icon != null) ...[
-                                widget.icon!,
-                                const SizedBox(width: 8),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  widget.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: SproutTypography.button(color: fg),
-                                ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(40),
+                  onTap: _isInteractive ? widget.onPressed : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Center(
+                      widthFactor: widget.width == null ? 1 : null,
+                      child: widget.isLoading
+                          ? SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                valueColor: AlwaysStoppedAnimation<Color>(fg),
                               ),
-                            ],
-                          ),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (widget.icon != null) ...[
+                                  widget.icon!,
+                                  const SizedBox(width: 8),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    widget.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: SproutTypography.button(color: fg),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
                   ),
                 ),
               ),

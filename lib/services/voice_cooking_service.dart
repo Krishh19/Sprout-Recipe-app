@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -35,9 +36,11 @@ class VoiceCookingService {
   String? _currentNarratedInstruction;
   String _lastRecognizedWords = '';
   DateTime _lastCommandTime = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _partialSettleTimer;
 
   bool get isInitialized => _isInitialized;
   bool get isListening => _isListening;
+  bool get isSessionActive => _shouldKeepListening;
   bool get isNarrating => _isNarrating;
   bool get isSpeakingTTS => _isSpeakingTTS;
   CookingVoiceState get voiceState => _voiceState;
@@ -47,6 +50,7 @@ class VoiceCookingService {
   void Function(VoiceCookingCommand command, String spokenText)? _currentCommandHandler;
   VoidCallback? _currentListeningChangedHandler;
   void Function(String partialText)? onPartialTranscript;
+  void Function(String errorMessage)? onVoiceError;
   VoidCallback? onBargeIn;
 
   /// Sets whether the app is currently reading aloud a recipe step or answer.
@@ -79,7 +83,21 @@ class VoiceCookingService {
     try {
       _isInitialized = await _speechToText.initialize(
         onError: (val) {
-          debugPrint('SpeechToText error: ${val.errorMsg}');
+          debugPrint('SpeechToText error: ${val.errorMsg} (permanent: ${val.permanent})');
+          final lowerMsg = val.errorMsg.toLowerCase();
+          final isFatalPermissionOrAudio = val.permanent ||
+              lowerMsg.contains('permission') ||
+              lowerMsg.contains('audio') ||
+              lowerMsg.contains('client');
+          if (isFatalPermissionOrAudio) {
+            _shouldKeepListening = false;
+            _partialSettleTimer?.cancel();
+            onVoiceError?.call(
+              lowerMsg.contains('permission')
+                  ? 'Microphone permission required for Ask Sprout.'
+                  : 'Speech recognition unavailable. Tap keyboard icon to type.',
+            );
+          }
           _onEngineStopped();
         },
         onStatus: (status) {
@@ -162,6 +180,28 @@ class VoiceCookingService {
     final lower = text.toLowerCase().trim();
     if (lower.isEmpty) return VoiceCookingCommand.unknown;
 
+    final startsAsQuestion = lower.startsWith('how ') ||
+        lower.startsWith('what ') ||
+        lower.startsWith('why ') ||
+        lower.startsWith('where ') ||
+        lower.startsWith('when ') ||
+        lower.startsWith('who ') ||
+        lower.startsWith('which ') ||
+        lower.startsWith('can i ') ||
+        lower.startsWith('could i ') ||
+        lower.startsWith('should i ') ||
+        lower.startsWith('would i ') ||
+        lower.startsWith('is it ') ||
+        lower.startsWith('are there ') ||
+        lower.startsWith('do i ') ||
+        lower.startsWith('does it ');
+
+    // Multi-word or in-progress questions (except "what now" -> read) should NEVER
+    // accidentally trigger navigation/timer commands while the user is still speaking.
+    if ((startsAsQuestion && !lower.startsWith('what now')) || lower.contains('chef sprout')) {
+      return VoiceCookingCommand.question;
+    }
+
     // Check for pause/stop triggers (evaluated first so 'stop timer' stops)
     if (lower == 'stop' ||
         lower == 'pause' ||
@@ -230,21 +270,7 @@ class VoiceCookingService {
 
     // Check for culinary question triggers
     final isQuestion = lower.contains('?') ||
-        lower.startsWith('how') ||
-        lower.startsWith('what') ||
-        lower.startsWith('why') ||
-        lower.startsWith('where') ||
-        lower.startsWith('when') ||
-        lower.startsWith('who') ||
-        lower.startsWith('which') ||
-        lower.startsWith('can i') ||
-        lower.startsWith('could i') ||
-        lower.startsWith('should i') ||
-        lower.startsWith('would i') ||
-        lower.startsWith('is it') ||
-        lower.startsWith('are there') ||
-        lower.startsWith('do i') ||
-        lower.startsWith('does it') ||
+        startsAsQuestion ||
         lower.contains('substitute') ||
         lower.contains('instead of') ||
         lower.contains('how much') ||
@@ -252,7 +278,6 @@ class VoiceCookingService {
         lower.contains('how long') ||
         lower.contains('how hot') ||
         lower.contains('explain') ||
-        lower.contains('chef sprout') ||
         lower.contains('can you') ||
         lower.contains('could you');
 
@@ -292,6 +317,19 @@ class VoiceCookingService {
     return false;
   }
 
+  void _dispatchQuestion(String words) {
+    _partialSettleTimer?.cancel();
+    if (words.trim().isEmpty) return;
+    final now = DateTime.now();
+    if (now.difference(_lastCommandTime).inMilliseconds > 1200) {
+      _lastCommandTime = now;
+      _voiceState = CookingVoiceState.processing;
+      _currentListeningChangedHandler?.call();
+      _currentCommandHandler?.call(VoiceCookingCommand.question, words);
+      _lastRecognizedWords = '';
+    }
+  }
+
   void _handleSpeechResult(SpeechRecognitionResult result) {
     _lastRecognizedWords = result.recognizedWords;
     final words = result.recognizedWords.trim();
@@ -317,6 +355,7 @@ class VoiceCookingService {
         cmd == VoiceCookingCommand.read ||
         cmd == VoiceCookingCommand.timer ||
         cmd == VoiceCookingCommand.stop) {
+      _partialSettleTimer?.cancel();
       final now = DateTime.now();
       if (now.difference(_lastCommandTime).inMilliseconds > 1000) {
         _lastCommandTime = now;
@@ -327,19 +366,21 @@ class VoiceCookingService {
     }
 
     // 2. Conversational Culinary Question ("Can I replace oil with butter?"):
-    // Route any non-command phrase that has finished or contains question/query cues
-    final isExplicitQuestion = cmd == VoiceCookingCommand.question;
-    final hasMultipleWords = words.split(' ').length >= 2;
-
-    if (result.finalResult || isExplicitQuestion || (hasMultipleWords && !words.endsWith(' '))) {
-      final now = DateTime.now();
-      if (now.difference(_lastCommandTime).inMilliseconds > 1200) {
-        _lastCommandTime = now;
-        _voiceState = CookingVoiceState.processing;
-        _currentListeningChangedHandler?.call();
-        _currentCommandHandler?.call(VoiceCookingCommand.question, words);
-        _lastRecognizedWords = '';
-      }
+    // Wait for finalResult so partial STT updates don't cut off the user mid-sentence,
+    // with a 1.2s silence settle fallback for engines that omit finalResult.
+    _partialSettleTimer?.cancel();
+    if (result.finalResult) {
+      _dispatchQuestion(words);
+    } else if (cmd == VoiceCookingCommand.question || words.split(RegExp(r'\s+')).length >= 2) {
+      final capturedWords = words;
+      _partialSettleTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (_shouldKeepListening &&
+            !_isSpeakingTTS &&
+            _voiceState == CookingVoiceState.listening &&
+            _lastRecognizedWords.trim() == capturedWords) {
+          _dispatchQuestion(capturedWords);
+        }
+      });
     }
   }
 
@@ -348,10 +389,12 @@ class VoiceCookingService {
     required void Function(VoiceCookingCommand command, String spokenText) onCommand,
     VoidCallback? onListeningChanged,
     void Function(String partialText)? onPartialTranscript,
+    void Function(String errorMessage)? onError,
   }) async {
     _currentCommandHandler = onCommand;
     _currentListeningChangedHandler = onListeningChanged;
     this.onPartialTranscript = onPartialTranscript;
+    onVoiceError = onError;
     _shouldKeepListening = true;
 
     // Mutual exclusion: Never start listening while TTS is speaking or processing
@@ -393,6 +436,7 @@ class VoiceCookingService {
 
   /// Stops speech recognition immediately before TTS begins.
   Future<void> stopMicForTts() async {
+    _partialSettleTimer?.cancel();
     _isSpeakingTTS = true;
     _voiceState = CookingVoiceState.speaking;
     _isNarrating = true;
@@ -470,6 +514,7 @@ class VoiceCookingService {
 
   /// Stops speech listening completely and turns off hands-free mode.
   Future<void> stopListening({VoidCallback? onListeningChanged}) async {
+    _partialSettleTimer?.cancel();
     _shouldKeepListening = false;
     _voiceState = CookingVoiceState.idle;
     try {
@@ -483,6 +528,7 @@ class VoiceCookingService {
     _currentCommandHandler = null;
     _currentListeningChangedHandler = null;
     onPartialTranscript = null;
+    onVoiceError = null;
     onBargeIn = null;
   }
 }

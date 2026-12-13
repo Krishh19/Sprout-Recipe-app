@@ -1,11 +1,13 @@
+import '../../design/components/living_sprout.dart';
+import '../../design/components/sprout_illustration.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../design/colors.dart';
@@ -16,6 +18,10 @@ import '../../design/sprout_assets.dart';
 import '../../design/sprout_haptics.dart';
 import '../../design/typography.dart';
 import '../../design/sprout_ingredient_formatter.dart';
+import '../../design/motion.dart';
+import '../../design/sprout_ingredient_scaler.dart';
+import '../../models/cook_session.dart';
+import '../../models/cooking_timer.dart';
 import '../../models/recipe.dart';
 import '../../providers/app_providers.dart';
 import '../../services/voice_cooking_service.dart';
@@ -24,11 +30,21 @@ import '../../services/gemini_sous_chef_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/in_app_review_service.dart';
 import '../../services/recipe_translation_service.dart';
+import '../recipes/widgets/recipe_share_card_sheet.dart';
+import 'widgets/multi_timer_drawer.dart';
 
 class CookingScreen extends ConsumerStatefulWidget {
   final Recipe recipe;
 
-  const CookingScreen({super.key, required this.recipe});
+  final int? servings;
+  final CookSession? session;
+
+  const CookingScreen({
+    super.key,
+    required this.recipe,
+    this.servings,
+    this.session,
+  });
 
   @override
   ConsumerState<CookingScreen> createState() => _CookingScreenState();
@@ -48,11 +64,20 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
   String _currentLanguage = 'en'; // 'en' or 'hi'
   bool _isTranslating = false;
 
-  // Smart Contextual Timer State
+  // Smart Contextual Timer State (isolated via ValueNotifiers to avoid 1Hz full-screen rebuilds)
   Timer? _countdownTimer;
-  int _timerSecondsRemaining = 0;
+  CookingTimer? _stepTimer;
+  bool _offeredExactAlerts = false;
+  late final int _servings;
+  final ValueNotifier<int> _timerSecondsNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _isTimerRunningNotifier = ValueNotifier<bool>(
+    false,
+  );
+  int get _timerSecondsRemaining => _timerSecondsNotifier.value;
+  set _timerSecondsRemaining(int value) => _timerSecondsNotifier.value = value;
   int _timerTotalSeconds = 0;
-  bool _isTimerRunning = false;
+  bool get _isTimerRunning => _isTimerRunningNotifier.value;
+  set _isTimerRunning(bool value) => _isTimerRunningNotifier.value = value;
   bool get _isLowLight => SproutColors.isDarkMode;
   bool _isTimerMorphedToTop = false;
 
@@ -65,6 +90,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
   // AI Sous-Chef Sprout Conversational Assistant
   final GeminiSousChefService _sousChefService = GeminiSousChefService();
+  late final MultiTimerController _multiTimerController;
   String? _lastSproutQuestion;
   String? _lastSproutAnswer;
   bool _isChefSproutThinking = false;
@@ -75,27 +101,49 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
   void initState() {
     super.initState();
     // Keep screen awake during cooking
-    WakelockPlus.enable();
+    unawaited(_setAwake(true));
     WidgetsBinding.instance.addObserver(this);
 
-    _activeRecipe = widget.recipe;
+    final saved =
+        widget.session ??
+        (widget.servings == null ? ref.read(cookSessionProvider).value : null);
+    final session = saved?.recipe.id == widget.recipe.id ? saved : null;
+    _servings = (widget.servings ?? session?.servings ?? widget.recipe.servings)
+        .clamp(1, 24);
+    _activeRecipe = _withServings(widget.recipe);
+    _multiTimerController = MultiTimerController(
+      recipeTitle: widget.recipe.title,
+      onChanged: _saveSession,
+    );
+    if (session != null) _restoreSession(session);
     final isSourceHindi = RecipeTranslationService.isRecipeHindi(widget.recipe);
     _currentLanguage = isSourceHindi ? 'hi' : 'en';
 
     _initFlutterTts();
     _initVoiceBargeIn();
-    _restoreSession();
-    _prefetchTts(0);
-    _prefetchTts(1);
-    _checkForSmartTimer(0);
+    _prefetchTts(_currentStep);
+    _prefetchTts(_currentStep + 1);
+    if (_stepTimer == null) _checkForSmartTimer(_currentStep);
     SproutNotificationService().initialize();
   }
 
-  void _initFlutterTts() {
+  Future<void> _setAwake(bool enabled) async {
     try {
+      await WakelockPlus.toggle(enable: enabled);
+    } on PlatformException catch (e) {
+      debugPrint('Screen wake unavailable: ${e.code}');
+    } on MissingPluginException {
+      debugPrint('Screen wake unavailable');
+    }
+  }
+
+  Future<void> _initFlutterTts() async {
+    try {
+      await _flutterTts.awaitSpeakCompletion(true);
+      if (!mounted) return;
       _flutterTts.setCompletionHandler(() async {
         await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _isVoiceListening,
+          resumeIfHandsFree: _voiceCookingService.isSessionActive,
         );
         if (mounted) {
           setState(() {
@@ -106,7 +154,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       });
       _flutterTts.setErrorHandler((_) async {
         await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _isVoiceListening,
+          resumeIfHandsFree: _voiceCookingService.isSessionActive,
         );
         if (mounted) {
           setState(() {
@@ -117,7 +165,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       });
       _flutterTts.setCancelHandler(() async {
         await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _isVoiceListening,
+          resumeIfHandsFree: _voiceCookingService.isSessionActive,
         );
         if (mounted) {
           setState(() {
@@ -148,10 +196,13 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
   @override
   void dispose() {
-    WakelockPlus.disable();
+    unawaited(_setAwake(false));
     WidgetsBinding.instance.removeObserver(this);
     _closeVoiceSession();
     _countdownTimer?.cancel();
+    _multiTimerController.dispose();
+    _timerSecondsNotifier.dispose();
+    _isTimerRunningNotifier.dispose();
     _voiceFeedbackTimer?.cancel();
     SproutNotificationService().cancel(1001);
     _pageController.dispose();
@@ -163,9 +214,10 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
-      ref
-          .read(cookSessionProvider.notifier)
-          .saveProgress(widget.recipe, _currentStep);
+      _saveSession();
+    } else if (state == AppLifecycleState.resumed) {
+      _refreshStepTimer();
+      _multiTimerController.tickOnce();
     }
   }
 
@@ -181,7 +233,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       if (mounted) {
         setState(() {
           _currentLanguage = newLang;
-          _activeRecipe = translated;
+          _activeRecipe = _withServings(translated);
           _isTranslating = false;
         });
         _checkForSmartTimer(_currentStep);
@@ -194,19 +246,53 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     }
   }
 
-  void _restoreSession() {
-    final session = ref.read(cookSessionProvider).value;
-    if (session != null && session.recipe.id == widget.recipe.id) {
-      final step = session.currentStep.clamp(
+  Recipe _withServings(Recipe recipe) {
+    final scale = _servings / (recipe.servings > 0 ? recipe.servings : 1);
+    return recipe.copyWith(
+      servings: _servings,
+      ingredients: recipe.ingredients
+          .map((ingredient) => SproutIngredientScaler.scale(ingredient, scale))
+          .toList(),
+    );
+  }
+
+  void _saveSession() {
+    unawaited(
+      ref
+          .read(cookSessionProvider.notifier)
+          .saveProgress(
+            CookSession(
+              recipe: widget.recipe,
+              currentStep: _currentStep,
+              servings: _servings,
+              stepTimer: _stepTimer,
+              timers: _multiTimerController.snapshots,
+            ),
+          ),
+    );
+  }
+
+  void _restoreSession(CookSession session) {
+    if (widget.recipe.instructions.isNotEmpty) {
+      _currentStep = session.currentStep.clamp(
         0,
-        _activeRecipe.instructions.length - 1,
+        widget.recipe.instructions.length - 1,
       );
-      if (step > 0) {
-        _currentStep = step;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_pageController.hasClients) _pageController.jumpToPage(step);
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.jumpToPage(_currentStep);
+        }
+      });
+    }
+    _multiTimerController.restore(session.timers);
+    _stepTimer = session.stepTimer;
+    final timer = _stepTimer;
+    if (timer != null) {
+      _isTimerMorphedToTop = true;
+      _timerTotalSeconds = timer.totalSeconds;
+      _timerSecondsRemaining = timer.remainingAt(DateTime.now());
+      _isTimerRunning = timer.deadline != null && _timerSecondsRemaining > 0;
+      if (_isTimerRunning) _startTimerTicker();
     }
   }
 
@@ -229,6 +315,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
   Future<void> _speakWithDeviceTts(String text, {required bool isHindi}) async {
     try {
+      await _geminiTts.stopAudio();
       if (mounted) setState(() => _isSpeaking = true);
       if (isHindi) {
         try {
@@ -241,11 +328,20 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           await _flutterTts.setSpeechRate(0.5);
         } catch (_) {}
       }
-      await _flutterTts.speak(text);
+      final res = await _flutterTts.speak(text);
+      // If awaitSpeakCompletion completed (or failed synchronously with != 1), finalize cleanly
+      if (mounted && _isSpeaking) {
+        await _voiceCookingService.onTtsFinished(
+          resumeIfHandsFree: _voiceCookingService.isSessionActive,
+        );
+        if (mounted) setState(() => _isSpeaking = false);
+      } else if (res != 1 && mounted) {
+        setState(() => _isSpeaking = false);
+      }
     } catch (e) {
       debugPrint('Device TTS speak error: $e');
       await _voiceCookingService.onTtsFinished(
-        resumeIfHandsFree: _isVoiceListening,
+        resumeIfHandsFree: _voiceCookingService.isSessionActive,
       );
       if (mounted) setState(() => _isSpeaking = false);
     }
@@ -293,12 +389,15 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       setState(() => _isSynthesizingTts = false);
 
       if (audioPath != null) {
+        try {
+          await _flutterTts.stop();
+        } catch (_) {}
         setState(() => _isSpeaking = true);
         await _geminiTts.playAudio(
           audioPath,
           onComplete: () async {
             await _voiceCookingService.onTtsFinished(
-              resumeIfHandsFree: _isVoiceListening,
+              resumeIfHandsFree: _voiceCookingService.isSessionActive,
             );
             if (mounted) {
               setState(() => _isSpeaking = false);
@@ -404,6 +503,14 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           setState(() => _currentPartialTranscript = transcript);
         }
       },
+      onError: (errMsg) {
+        if (mounted) {
+          setState(() {
+            _isVoiceListening = false;
+            _voiceError = errMsg;
+          });
+        }
+      },
       onCommand: (cmd, spokenText) {
         if (!mounted) return;
         _handleVoiceCommand(cmd, spokenText);
@@ -413,6 +520,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
   void _toggleVoiceControl() async {
     final isLiveActive =
+        _voiceCookingService.isSessionActive ||
         _isVoiceListening ||
         _isConnectingVoice ||
         _isChefSproutThinking ||
@@ -430,10 +538,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       case VoiceCookingCommand.next:
         _showVoiceFeedback("Heard 'Next' ⏭️");
         if (_currentStep < widget.recipe.instructions.length - 1) {
-          _pageController.nextPage(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
+          _goToStep(_currentStep + 1);
         } else {
           _completeCooking();
         }
@@ -442,10 +547,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       case VoiceCookingCommand.previous:
         _showVoiceFeedback("Heard 'Back' ⏮️");
         if (_currentStep > 0) {
-          _pageController.previousPage(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
+          _goToStep(_currentStep - 1);
         }
         break;
 
@@ -487,12 +589,18 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
   }
 
   Future<void> _askChefSprout(String question) async {
-    // Mutual Exclusion: Stop SpeechRecognizer before processing or speaking
+    // Mutual Exclusion: Stop SpeechRecognizer and any playing audio before processing or speaking
     await _voiceCookingService.stopMicForTts();
     _voiceCookingService.setVoiceState(CookingVoiceState.processing);
+    await _geminiTts.stopAudio();
+    try {
+      await _flutterTts.stop();
+    } catch (_) {}
 
     setState(() {
       _isChefSproutThinking = true;
+      _isSpeaking = false;
+      _voiceError = null;
       _lastSproutQuestion = question;
       _lastSproutAnswer = null;
     });
@@ -501,12 +609,19 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       final isHindi =
           _currentLanguage == 'hi' ||
           RecipeTranslationService.isHindi(_activeRecipe.title);
+      final instructions = _activeRecipe.instructions;
+      final safeIndex = instructions.isEmpty
+          ? 0
+          : _currentStep.clamp(0, instructions.length - 1);
+      final stepText = instructions.isEmpty ? '' : instructions[safeIndex];
+
       final answer = await _sousChefService.askCookingQuestion(
         question: question,
         recipeTitle: _activeRecipe.displayTitle,
         ingredients: _activeRecipe.ingredients,
-        currentStepText: _activeRecipe.instructions[_currentStep],
-        stepNumber: _currentStep + 1,
+        currentStepText: stepText,
+        stepNumber: safeIndex + 1,
+        isHindi: isHindi,
       );
 
       if (!mounted) return;
@@ -519,20 +634,25 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
         // Synthesize spoken answer with Gemini natural voice
         _voiceCookingService.setVoiceState(CookingVoiceState.speaking);
+        final answerIsHindi =
+            isHindi || RecipeTranslationService.isHindi(answer);
         final audioPath = await _geminiTts.synthesizeSpokenAnswer(
           text: answer,
           answerId:
               '${widget.recipe.id}_q_${DateTime.now().millisecondsSinceEpoch}',
-          isHindi: isHindi || RecipeTranslationService.isHindi(answer),
+          isHindi: answerIsHindi,
         );
 
         if (audioPath != null && mounted) {
+          try {
+            await _flutterTts.stop();
+          } catch (_) {}
           setState(() => _isSpeaking = true);
           await _geminiTts.playAudio(
             audioPath,
             onComplete: () async {
               await _voiceCookingService.onTtsFinished(
-                resumeIfHandsFree: _isVoiceListening,
+                resumeIfHandsFree: _voiceCookingService.isSessionActive,
               );
               if (mounted) {
                 setState(() => _isSpeaking = false);
@@ -540,18 +660,16 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
             },
           );
         } else if (mounted) {
-          await _speakWithDeviceTts(
-            answer,
-            isHindi: isHindi || RecipeTranslationService.isHindi(answer),
-          );
+          await _speakWithDeviceTts(answer, isHindi: answerIsHindi);
         }
       } else {
         setState(() {
           _isChefSproutThinking = false;
-          _voiceError = "Connection error. Chef Sprout couldn't respond.";
+          _voiceError =
+              "Chef Sprout couldn't reach the server. Tap keyboard to retry.";
         });
         await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _isVoiceListening,
+          resumeIfHandsFree: _voiceCookingService.isSessionActive,
         );
       }
     } catch (e) {
@@ -559,10 +677,10 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       if (mounted) {
         setState(() {
           _isChefSproutThinking = false;
-          _voiceError = "Could not process question. Tap to retry.";
+          _voiceError = "Could not process question. Tap to type or retry.";
         });
         await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _isVoiceListening,
+          resumeIfHandsFree: _voiceCookingService.isSessionActive,
         );
       }
     }
@@ -584,7 +702,10 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
               fit: BoxFit.contain,
             ),
             const SizedBox(width: 10),
-            Text('Ask Chef Sprout', style: SproutTypography.h3()),
+            Text(
+              'Ask Chef Sprout',
+              style: SproutTypography.h3(color: SproutColors.primaryInk),
+            ),
           ],
         ),
         content: Column(
@@ -599,6 +720,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
             TextField(
               controller: textController,
               autofocus: true,
+              style: SproutTypography.body(color: SproutColors.primaryInk),
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                 hintText: 'e.g. Can I use butter instead of oil?',
@@ -696,7 +818,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
   // Parse duration from text or initialize with smart step duration on start
   void _checkForSmartTimer(int stepIndex) {
-    if (_isTimerRunning) return;
+    if (_stepTimer != null && _timerSecondsRemaining > 0) return;
+    _stepTimer = null;
 
     if (stepIndex >= _activeRecipe.instructions.length) return;
 
@@ -745,68 +868,123 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       return;
     }
 
-    if (_timerTotalSeconds > 0) {
-      return;
-    }
+    _timerTotalSeconds = 0;
+    _timerSecondsRemaining = 0;
+    _isTimerMorphedToTop = false;
   }
 
   void _adjustTimer(int deltaSeconds) {
     HapticFeedback.selectionClick();
-    setState(() {
-      _timerSecondsRemaining = (_timerSecondsRemaining + deltaSeconds).clamp(
-        5,
-        7200,
-      );
-      if (_timerTotalSeconds < _timerSecondsRemaining) {
-        _timerTotalSeconds = _timerSecondsRemaining;
-      }
-    });
+    final updated = (_timerSecondsRemaining + deltaSeconds).clamp(5, 7200);
+    _timerTotalSeconds = _timerTotalSeconds < updated
+        ? updated
+        : _timerTotalSeconds;
+    final timer = _stepTimer;
+    if (timer == null) {
+      _timerSecondsRemaining = updated;
+      return;
+    }
+    _updateStepTimer(updated, label: timer.label, running: _isTimerRunning);
   }
 
   void _toggleTimer() {
     HapticFeedback.selectionClick();
-    if (_isTimerRunning) {
-      _countdownTimer?.cancel();
-      SproutNotificationService().cancel(1001);
-      setState(() => _isTimerRunning = false);
+    final remaining =
+        _stepTimer?.remainingAt(DateTime.now()) ?? _timerSecondsRemaining;
+    final seconds = remaining > 0
+        ? remaining
+        : (_timerTotalSeconds > 0 ? _timerTotalSeconds : 120);
+    if (_timerTotalSeconds == 0) _timerTotalSeconds = seconds;
+    final label = remaining > 0 ? _stepTimer?.label : null;
+    _updateStepTimer(
+      seconds,
+      label: label ?? 'Step ${_currentStep + 1}',
+      running: !_isTimerRunning,
+    );
+    if (!_isTimerMorphedToTop) setState(() => _isTimerMorphedToTop = true);
+    if (_isTimerRunning) unawaited(_offerExactAlerts());
+  }
+
+  Future<void> _offerExactAlerts() async {
+    if (_offeredExactAlerts) return;
+    _offeredExactAlerts = true;
+    final notifications = SproutNotificationService();
+    if (!await notifications.needsExactAlarmAccess() || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Allow exact alarms for on-time cooking alerts.'),
+        action: SnackBarAction(
+          label: 'Settings',
+          onPressed: () async {
+            if (!await notifications.requestExactAlarmAccess() || !mounted) {
+              return;
+            }
+            final timers = [_stepTimer, ..._multiTimerController.snapshots];
+            for (final timer in timers.nonNulls) {
+              if (timer.deadline?.isAfter(DateTime.now()) ?? false) {
+                notifications.syncTimer(
+                  timer,
+                  recipeTitle: widget.recipe.title,
+                );
+              }
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  void _updateStepTimer(
+    int seconds, {
+    required String label,
+    required bool running,
+  }) {
+    final timer = CookingTimer(
+      notificationId:
+          _stepTimer?.notificationId ?? CookingTimer.nextNotificationId(),
+      label: label,
+      totalSeconds: _timerTotalSeconds,
+      pausedSeconds: seconds,
+      deadline: running ? DateTime.now().add(Duration(seconds: seconds)) : null,
+    );
+    _stepTimer = timer;
+    _timerSecondsRemaining = seconds;
+    _isTimerRunning = running;
+    if (running) {
+      _startTimerTicker();
     } else {
-      if (_timerSecondsRemaining <= 0) {
-        _timerSecondsRemaining = _timerTotalSeconds > 0
-            ? _timerTotalSeconds
-            : 120;
-      }
-      setState(() {
-        _isTimerRunning = true;
-        _isTimerMorphedToTop = true; // Morphs into top when clicked/started
-      });
-      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (_timerSecondsRemaining > 0) {
-          setState(() => _timerSecondsRemaining--);
-          if (_timerSecondsRemaining % 5 == 0 || _timerSecondsRemaining <= 10) {
-            SproutNotificationService().showTimerProgress(
-              recipeTitle: widget.recipe.title,
-              stepDescription:
-                  'Step ${_currentStep + 1}: ${widget.recipe.instructions[_currentStep]}',
-              secondsRemaining: _timerSecondsRemaining,
-              totalSeconds: _timerTotalSeconds,
-            );
-          }
-        } else {
-          timer.cancel();
-          setState(() => _isTimerRunning = false);
-          SproutNotificationService().showTimerComplete(
-            recipeTitle: widget.recipe.title,
-            stepDescription:
-                'Step ${_currentStep + 1}: ${widget.recipe.instructions[_currentStep]}',
-          );
-          _showTimerCompletedDialog();
-        }
-      });
+      _countdownTimer?.cancel();
+    }
+    SproutNotificationService().syncTimer(
+      timer,
+      recipeTitle: widget.recipe.title,
+    );
+    _saveSession();
+  }
+
+  void _startTimerTicker() {
+    _countdownTimer?.cancel();
+    _countdownTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _refreshStepTimer(),
+    );
+  }
+
+  void _refreshStepTimer() {
+    final timer = _stepTimer;
+    if (timer == null || !_isTimerRunning) return;
+    _timerSecondsRemaining = timer.remainingAt(DateTime.now());
+    if (_timerSecondsRemaining > 0) return;
+    _countdownTimer?.cancel();
+    _isTimerRunning = false;
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _showTimerCompletedDialog(timer.label);
     }
   }
 
-  void _showTimerCompletedDialog() {
+  void _showTimerCompletedDialog(String label) {
     HapticFeedback.heavyImpact();
+    SproutHaptics.success();
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
@@ -824,7 +1002,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           ],
         ),
         content: Text(
-          'Your timer for step ${_currentStep + 1} has finished.',
+          'Your timer for $label has finished.',
           style: SproutTypography.body(),
         ),
         actions: [
@@ -840,12 +1018,74 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     );
   }
 
+  Future<int?> _choosePortions() async {
+    var portions = 1;
+    return showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setPortions) {
+          return AlertDialog(
+            title: const Text('Portions eaten'),
+            content: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Fewer portions',
+                  onPressed: portions > 0
+                      ? () => setPortions(() => portions--)
+                      : null,
+                  icon: const Icon(Icons.remove),
+                ),
+                Text(portions.toString()),
+                IconButton(
+                  tooltip: 'More portions',
+                  onPressed: portions < _servings
+                      ? () => setPortions(() => portions++)
+                      : null,
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(0),
+                child: const Text('Skip nutrition'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(portions),
+                child: const Text('Log portions'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _goToStep(int step) {
+    if (!_pageController.hasClients) return;
+    final duration = SproutMotion.scaled(
+      context,
+      const Duration(milliseconds: 200),
+    );
+    if (duration == Duration.zero) {
+      _pageController.jumpToPage(step);
+    } else {
+      _pageController.animateToPage(
+        step,
+        duration: duration,
+        curve: SproutMotion.emphasized,
+      );
+    }
+  }
+
   void _onStepChanged(int index) {
+    SproutHaptics.selection();
     setState(() {
       _currentStep = index;
     });
     _checkForSmartTimer(index);
-    ref.read(cookSessionProvider.notifier).saveProgress(widget.recipe, index);
+    _saveSession();
     _prefetchTts(index + 1);
     if (_isSpeaking) {
       _geminiTts.stopAudio();
@@ -858,6 +1098,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
   Future<bool> _confirmExitCooking() async {
     final totalSteps = widget.recipe.instructions.length;
     if (_currentStep == 0 || _currentStep >= totalSteps - 1) {
+      _saveSession();
       return true;
     }
     final shouldExit = await showDialog<bool>(
@@ -886,7 +1127,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           ),
           TextButton(
             onPressed: () {
-              ref.read(cookSessionProvider.notifier).clear();
+              _saveSession();
               Navigator.of(ctx).pop(true);
             },
             child: Text(
@@ -980,7 +1221,21 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     // Truncate to maximum 4 words for a clean, concise action title
     final words = phrase.split(RegExp(r'\s+'));
     if (words.length > 4) {
-      phrase = words.take(4).join(' ');
+      final stop = words.indexWhere(
+        (word) => const {
+          'in',
+          'into',
+          'with',
+          'for',
+          'until',
+          'and',
+          'over',
+          'to',
+          'on',
+        }.contains(word.toLowerCase()),
+        2,
+      );
+      phrase = words.take(stop >= 2 && stop <= 4 ? stop : 4).join(' ');
     }
 
     return _toTitleCase(phrase);
@@ -1425,17 +1680,12 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0.7, end: 1.0),
-                      duration: const Duration(milliseconds: 500),
-                      curve: Curves.easeOutBack,
-                      builder: (context, scale, child) {
-                        return Transform.scale(scale: scale, child: child);
-                      },
-                      child: Image.asset(
-                        SproutAssets.mascotSuccess,
-                        height: 120,
-                        fit: BoxFit.contain,
+                    const SproutCelebration(
+                      child: SproutPop(
+                        child: LivingSprout(
+                          SproutAssets.mascotSuccess,
+                          size: 130,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -1595,18 +1845,53 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                     ),
 
                     const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: SproutColors.forestGreen,
+                          side: BorderSide(
+                            color: SproutColors.sage.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: SproutRadii.button,
+                          ),
+                        ),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        label: Text(
+                          'Share Story Card',
+                          style: SproutTypography.bodyBold(
+                            color: SproutColors.primaryInk,
+                          ),
+                        ),
+                        onPressed: () {
+                          SproutHaptics.medium();
+                          RecipeShareCardSheet.show(
+                            context,
+                            recipe: widget.recipe,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     SproutButton(
                       label: 'Done Cooking',
                       width: double.infinity,
                       onPressed: () async {
+                        final portions = await _choosePortions();
+                        if (!context.mounted || portions == null) return;
                         await ref
                             .read(cookHistoryProvider.notifier)
                             .recordCook(
                               widget.recipe,
                               rating: userRating,
                               difficulty: difficulty,
+                              portions: portions,
                             );
-                        await ref.read(cookSessionProvider.notifier).clear();
+                        if (context.mounted) {
+                          await ref.read(cookSessionProvider.notifier).clear();
+                        }
                         InAppReviewService().requestReviewIfAppropriate();
                         if (!context.mounted) return;
                         Navigator.of(ctx).pop();
@@ -1663,133 +1948,123 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     Color secondaryTextColor,
     Color primaryTextColor,
   ) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: ShapeDecoration(
-        color: surfaceColor,
-        shape: SproutRadii.squircleCard(
-          side: BorderSide(
-            color: _isTimerRunning
-                ? accentColor.withValues(alpha: 0.6)
-                : borderColor,
-            width: 1.5,
+    return RepaintBoundary(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _isTimerRunningNotifier,
+        builder: (_, running, child) => Container(
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: surfaceColor,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: running ? accentColor : borderColor),
           ),
-          smoothing: 0.6,
-        ),
-        shadows: [
-          BoxShadow(
-            color: _isTimerRunning
-                ? accentColor.withValues(alpha: 0.15)
-                : Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Image.asset(
-            SproutAssets.stylingTimerMascot,
-            width: 24,
-            height: 24,
-            fit: BoxFit.contain,
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+          child: Row(
             children: [
-              Text(
-                _isTimerRunning ? 'Cooking Timer' : 'Suggested Duration',
-                style: GoogleFonts.inter(
-                  color: secondaryTextColor,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 10,
+              Expanded(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _timerSecondsNotifier,
+                  builder: (_, left, child) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      children: [
+                        SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(
+                            color: accentColor,
+                            backgroundColor: borderColor,
+                            strokeCap: StrokeCap.round,
+                            value: _timerTotalSeconds > 0
+                                ? (left / _timerTotalSeconds).clamp(0, 1)
+                                : 0,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          _formatTime(left),
+                          style:
+                              SproutTypography.bodyBold(color: primaryTextColor)
+                                  .copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              Text(
-                _formatTime(_timerSecondsRemaining),
-                style: GoogleFonts.fraunces(
-                  color: accentColor,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.5,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              IconButton(
+                tooltip: 'Subtract one minute',
+                onPressed: () => _adjustTimer(-60),
+                icon: const Icon(Icons.remove_rounded),
+              ),
+              IconButton(
+                tooltip: 'Add one minute',
+                onPressed: () => _adjustTimer(60),
+                icon: const Icon(Icons.add_rounded),
+              ),
+              IconButton.filled(
+                tooltip: running ? 'Pause' : 'Start',
+                onPressed: _toggleTimer,
+                style: IconButton.styleFrom(
+                  backgroundColor: running
+                      ? SproutColors.tomato
+                      : SproutColors.forestGreen,
+                  foregroundColor: Colors.white,
+                ),
+                icon: Icon(
+                  running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Move timer to step',
+                onPressed: () => setState(() => _isTimerMorphedToTop = false),
+                icon: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: secondaryTextColor,
                 ),
               ),
             ],
           ),
-          const Spacer(),
-          SproutBouncyTap(
-            onTap: () => _adjustTimer(-60),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-              child: Icon(
-                Icons.remove_rounded,
-                size: 16,
-                color: primaryTextColor,
-              ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stepClock(Color accent) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _isTimerRunningNotifier,
+        builder: (_, running, child) => ValueListenableBuilder<int>(
+          valueListenable: _timerSecondsNotifier,
+          builder: (_, seconds, child) => FilledButton.tonalIcon(
+            onPressed: _toggleTimer,
+            style: FilledButton.styleFrom(
+              backgroundColor: accent.withValues(alpha: .12),
+              foregroundColor: accent,
+              minimumSize: const Size(48, 46),
+              shape: const StadiumBorder(),
             ),
-          ),
-          const SizedBox(width: 4),
-          SproutBouncyTap(
-            onTap: () => _adjustTimer(60),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-              child: Icon(Icons.add_rounded, size: 16, color: primaryTextColor),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SproutBouncyTap(
-            onTap: _toggleTimer,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: _isTimerRunning ? SproutColors.tomato : accentColor,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    _isTimerRunning
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 15,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    _isTimerRunning ? 'Pause' : 'Start',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
             icon: Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: secondaryTextColor,
-              size: 20,
+              running
+                  ? Icons.pause_circle_filled_rounded
+                  : Icons.timer_outlined,
             ),
-            tooltip: 'Expand timer to step card',
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              setState(() => _isTimerMorphedToTop = false);
-            },
+            label: Text(
+              '${running
+                  ? "Pause"
+                  : _stepTimer == null
+                  ? "Start timer"
+                  : seconds == 0
+                  ? "Restart"
+                  : "Resume"} · ${_formatTime(seconds)}',
+              style: SproutTypography.bodyBold(color: accent),
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1801,6 +2076,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     Color accentColor,
   ) {
     final isLiveActive =
+        _voiceCookingService.isSessionActive ||
         _isVoiceListening ||
         _isConnectingVoice ||
         _isChefSproutThinking ||
@@ -1831,22 +2107,21 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                    isLiveActive ? Icons.mic_rounded : Icons.mic_none_rounded,
-                    size: 15,
-                    color: isLiveActive
-                        ? Colors.white
-                        : SproutColors.sproutGreen,
-                  )
-                  .animate(
-                    target: isLiveActive ? 1 : 0,
-                    onPlay: (c) => c.repeat(reverse: true),
-                  )
-                  .scaleXY(end: 1.15, duration: 600.ms),
+              AnimatedScale(
+                duration: SproutMotion.scaled(context, SproutMotion.settle),
+                scale: isLiveActive ? 1.2 : 1,
+                curve: SproutMotion.bounce,
+                child: Icon(
+                  isLiveActive ? Icons.mic_rounded : Icons.mic_none_rounded,
+                  size: 17,
+                  color: isLiveActive ? Colors.white : accentColor,
+                ),
+              ),
               const SizedBox(width: 4),
               Text(
                 'Ask Sprout',
-                style: GoogleFonts.inter(
+                style: TextStyle(
+                  fontFamily: 'Karla',
                   color: isLiveActive ? Colors.white : SproutColors.sproutGreen,
                   fontWeight: FontWeight.w700,
                   fontSize: 11,
@@ -1907,11 +2182,12 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                   ),
                 )
               else
-                const Text('🌐', style: TextStyle(fontSize: 11)),
+                Icon(Icons.translate_rounded, color: accentColor, size: 14),
               const SizedBox(width: 3),
               Text(
                 isHi ? 'HI' : 'EN',
-                style: GoogleFonts.inter(
+                style: TextStyle(
+                  fontFamily: 'Karla',
                   color: isHi ? SproutColors.carrot : accentColor,
                   fontWeight: FontWeight.w800,
                   fontSize: 11,
@@ -1969,6 +2245,20 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       'chopped',
       'finely',
       'sliced',
+      'paste',
+      'warm',
+      'soaked',
+      'fresh',
+      'cold',
+      'hot',
+      'large',
+      'small',
+      'medium-sized',
+      'grated',
+      'diced',
+      'pureed',
+      'crushed',
+      'roasted',
     };
 
     for (final rawIngredient in _activeRecipe.ingredients) {
@@ -1981,26 +2271,13 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           .where((t) => t.length >= 3 && !stopWords.contains(t))
           .toList();
 
-      bool isMatch = false;
-      for (final token in tokens) {
-        if (lowerStep.contains(token)) {
-          isMatch = true;
-          break;
-        }
-      }
-
-      if (!isMatch) {
-        if (lowerIng.contains('oil') && lowerStep.contains('oil')) {
-          isMatch = true;
-        }
-        if (lowerIng.contains('butter') && lowerStep.contains('butter')) {
-          isMatch = true;
-        }
-        if (lowerIng.contains('ghee') && lowerStep.contains('ghee')) {
-          isMatch = true;
-        }
-      }
-
+      final isMatch = tokens.any((token) {
+        final stem = token.length > 3 && token.endsWith('s')
+            ? token.substring(0, token.length - 1)
+            : token;
+        return RegExp(r'\b' + RegExp.escape(stem) + r's?\b')
+            .hasMatch(lowerStep);
+      });
       if (isMatch && !matched.contains(normalized)) {
         matched.add(normalized);
       }
@@ -2078,7 +2355,9 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                 ),
                 child: Text(
                   heat,
-                  style: GoogleFonts.inter(
+                  style: TextStyle(
+                    fontFamilyFallback: SproutTypography.symbols,
+                    fontFamily: 'Karla',
                     color: _isLowLight
                         ? const Color(0xFFFF8A80)
                         : SproutColors.tomato,
@@ -2130,14 +2409,21 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(emoji, style: const TextStyle(fontSize: 14)),
+                  Text(
+                    emoji,
+                    style: const TextStyle(
+                      fontFamilyFallback: SproutTypography.symbols,
+                      fontSize: 16,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       ing,
-                      style: GoogleFonts.inter(
+                      style: TextStyle(
+                        fontFamily: 'Karla',
                         color: primaryTextColor,
-                        fontSize: 13,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
                         height: 1.35,
                       ),
@@ -2193,7 +2479,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       );
       messageWidget = Text(
         _voiceFeedbackMessage!,
-        style: GoogleFonts.inter(
+        style: TextStyle(
+          fontFamily: 'Karla',
           color: accentColor,
           fontSize: 12,
           fontWeight: FontWeight.w600,
@@ -2207,15 +2494,19 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
         size: 16,
         color: SproutColors.tomato,
       );
-      messageWidget = Text(
-        _voiceError!,
-        style: GoogleFonts.inter(
-          color: SproutColors.tomato,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+      messageWidget = GestureDetector(
+        onTap: _showAskChefSproutDialog,
+        child: Text(
+          _voiceError!,
+          style: TextStyle(
+            fontFamily: 'Karla',
+            color: SproutColors.tomato,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
       );
     } else if (isProcessing) {
       leadingWidget = const SizedBox(
@@ -2230,7 +2521,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
         _lastSproutQuestion != null
             ? 'Thinking: "${_lastSproutQuestion!}"'
             : 'Chef Sprout is thinking...',
-        style: GoogleFonts.inter(
+        style: TextStyle(
+          fontFamily: 'Karla',
           color: primaryTextColor,
           fontSize: 12,
           fontWeight: FontWeight.w600,
@@ -2249,7 +2541,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       );
       messageWidget = Text(
         'Connecting to Ask Sprout...',
-        style: GoogleFonts.inter(
+        style: TextStyle(
+          fontFamily: 'Karla',
           color: secondaryTextColor,
           fontSize: 12,
           fontWeight: FontWeight.w600,
@@ -2265,12 +2558,14 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       );
       messageWidget = Text(
         _lastSproutAnswer ?? 'Chef Sprout is speaking...',
-        style: GoogleFonts.inter(
+        style: TextStyle(
+          fontFamily: 'Karla',
           color: primaryTextColor,
-          fontSize: 12,
+          fontSize: 12.5,
+          height: 1.35,
           fontWeight: FontWeight.w500,
         ),
-        maxLines: 1,
+        maxLines: 4,
         overflow: TextOverflow.ellipsis,
       );
     } else {
@@ -2289,13 +2584,14 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
         hasTranscript
             ? '“${_currentPartialTranscript!}”'
             : 'Listening... Ask anything about this step',
-        style: GoogleFonts.inter(
+        style: TextStyle(
+          fontFamily: 'Karla',
           color: hasTranscript ? primaryTextColor : secondaryTextColor,
           fontSize: 12,
           fontWeight: hasTranscript ? FontWeight.w600 : FontWeight.w500,
           fontStyle: hasTranscript ? FontStyle.italic : FontStyle.normal,
         ),
-        maxLines: 1,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
       );
     }
@@ -2307,8 +2603,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
         borderRadius: BorderRadius.circular(16),
         color: Colors.transparent,
         child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          constraints: const BoxConstraints(minHeight: 42),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: _isLowLight ? const Color(0xEE1A2820) : surfaceColor,
             borderRadius: BorderRadius.circular(16),
@@ -2324,12 +2620,30 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
             ),
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               leadingWidget,
               const SizedBox(width: 8),
               Expanded(child: messageWidget),
+              if (!isProcessing) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Type question',
+                  child: SproutBouncyTap(
+                    onTap: _showAskChefSproutDialog,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.keyboard_alt_outlined,
+                        size: 16,
+                        color: secondaryTextColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               if (hasAnswer && !isProcessing && !hasError) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 2),
                 Tooltip(
                   message: 'Replay answer',
                   child: SproutBouncyTap(
@@ -2349,11 +2663,15 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                               isHindi: isHindi,
                             );
                         if (audioPath != null && mounted) {
+                          try {
+                            await _flutterTts.stop();
+                          } catch (_) {}
                           await _geminiTts.playAudio(
                             audioPath,
                             onComplete: () async {
                               await _voiceCookingService.onTtsFinished(
-                                resumeIfHandsFree: _isVoiceListening,
+                                resumeIfHandsFree:
+                                    _voiceCookingService.isSessionActive,
                               );
                               if (mounted) setState(() => _isSpeaking = false);
                             },
@@ -2411,7 +2729,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
     final bgColor = _isLowLight
         ? SproutColors.nightCanvas
-        : SproutColors.canvas;
+        : SproutColors.warmPaper;
     final surfaceColor = _isLowLight
         ? SproutColors.nightSurface
         : SproutColors.surface;
@@ -2498,7 +2816,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                                 fit: BoxFit.scaleDown,
                                 child: Text(
                                   'STEP ${_currentStep + 1} OF $totalSteps',
-                                  style: GoogleFonts.inter(
+                                  style: TextStyle(
+                                    fontFamily: 'Karla',
                                     color: accentColor,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 1.5,
@@ -2511,7 +2830,8 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                                 _activeRecipe.displayTitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.inter(
+                                style: TextStyle(
+                                  fontFamily: 'Karla',
                                   color: secondaryTextColor,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 12,
@@ -2546,30 +2866,37 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 20.0),
                     child: TweenAnimationBuilder<double>(
                       tween: Tween<double>(begin: 0.0, end: progress),
-                      duration: const Duration(milliseconds: 300),
+                      duration: SproutMotion.scaled(
+                        context,
+                        const Duration(milliseconds: 200),
+                      ),
                       curve: Curves.easeOutCubic,
                       builder: (context, animatedValue, _) {
-                        return Container(
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: _isLowLight
-                                ? Colors.white.withValues(alpha: 0.12)
-                                : SproutColors.sage.withValues(alpha: 0.25),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          alignment: Alignment.centerLeft,
-                          child: FractionallySizedBox(
-                            widthFactor: animatedValue.clamp(0.0, 1.0),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: accentColor,
-                                borderRadius: BorderRadius.circular(4),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: accentColor.withValues(alpha: 0.4),
-                                    blurRadius: 4,
+                        return Semantics(
+                          label: 'Cooking progress',
+                          value: '${(animatedValue * 100).round()}%',
+                          child: Row(
+                            children: List.generate(
+                              totalSteps.clamp(1, 16),
+                              (i) => Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 2,
                                   ),
-                                ],
+                                  child: LinearProgressIndicator(
+                                    value:
+                                        (animatedValue *
+                                                    totalSteps.clamp(1, 16) -
+                                                i)
+                                            .clamp(0.0, 1.0),
+                                    minHeight: 7,
+                                    borderRadius: BorderRadius.circular(8),
+                                    color: accentColor,
+                                    backgroundColor: accentColor.withValues(
+                                      alpha: .15,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -2581,7 +2908,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
 
                   // Assistant Voice Banner in layout flow (Smooth AnimatedSize, never obscures top bar)
                   AnimatedSize(
-                    duration: const Duration(milliseconds: 250),
+                    duration: SproutMotion.scaled(context, SproutMotion.medium),
                     curve: Curves.easeOutCubic,
                     child: _buildCompactVoiceStatusIndicator(
                       surfaceColor: surfaceColor,
@@ -2603,6 +2930,19 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                       primaryTextColor,
                     ),
 
+                  // Section 6.2: Concurrent Multi-Timer Strip (isolated ValueNotifier rebuilds)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: MultiTimerBar(
+                      controller: _multiTimerController,
+                      surfaceColor: surfaceColor,
+                      accentColor: accentColor,
+                      borderColor: borderColor,
+                      primaryTextColor: primaryTextColor,
+                      secondaryTextColor: secondaryTextColor,
+                    ),
+                  ),
+
                   // Main Step Carousel (Illustrated Cookbook Style)
                   Expanded(
                     child: PageView.builder(
@@ -2619,128 +2959,150 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                           cleanedStepText,
                         );
 
-                        return SingleChildScrollView(
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20.0,
-                            vertical: 8.0,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Hero Header Row: Action Title (3-5 words) + Non-clipped Underline + Mascot Illustration
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  // Left: Editorial Serif Action Title + Brush Stroke (height 14, BoxFit.contain)
-                                  Expanded(
-                                    flex: 6,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          actionTitle,
-                                          style: GoogleFonts.fraunces(
-                                            color: primaryTextColor,
-                                            fontSize: 26,
-                                            height: 1.18,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Image.asset(
-                                          SproutAssets.stylingStroke1,
-                                          width: 130,
-                                          height: 14,
-                                          fit: BoxFit.contain,
-                                          color: SproutColors.sage.withValues(
-                                            alpha: 0.85,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                        return SproutFadeSlideIn(
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20.0,
+                              vertical: 8.0,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    8,
+                                    8,
+                                    8,
                                   ),
-
-                                  const SizedBox(width: 8),
-
-                                  // Right: Mascot Sprout Cooking in Pan Illustration
-                                  Expanded(
-                                    flex: 5,
-                                    child: Image.asset(
-                                      SproutAssets.stylingCookingMascot,
-                                      height: 120,
-                                      fit: BoxFit.contain,
-                                    ),
+                                  decoration: BoxDecoration(
+                                    color: [
+                                      SproutTint.mango,
+                                      SproutTint.mint,
+                                      SproutTint.peach,
+                                    ][index % 3].of(context),
+                                    borderRadius: BorderRadius.circular(26),
                                   ),
-                                ],
-                              ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      // Left: Editorial Serif Action Title + Brush Stroke (height 14, BoxFit.contain)
+                                      Expanded(
+                                        flex: 6,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              actionTitle,
+                                              style: TextStyle(
+                                                fontFamily: 'Fraunces',
+                                                color: primaryTextColor,
+                                                fontSize: 26,
+                                                height: 1.18,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Image.asset(
+                                              SproutAssets.stylingStroke1,
+                                              width: 130,
+                                              height: 14,
+                                              fit: BoxFit.contain,
+                                              color: SproutColors.sage
+                                                  .withValues(alpha: 0.85),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
 
-                              const SizedBox(height: 20),
+                                      const SizedBox(width: 8),
 
-                              // Open Step Instruction Area (Unboxed with ample breathing room)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
+                                      // Right: Mascot Sprout Cooking in Pan Illustration
+                                      Expanded(
+                                        flex: 5,
+                                        child: const LivingSprout(
+                                          SproutAssets.mascotCooking,
+                                          size: 120,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        // Instruction Text (Tap to expand modal if long)
-                                        Expanded(
-                                          child: SproutBouncyTap(
-                                            onTap: () {
-                                              _showExpandedInstructionModal(
-                                                context,
-                                                index + 1,
-                                                actionTitle,
+
+                                const SizedBox(height: 20),
+
+                                // Open Step Instruction Area (Unboxed with ample breathing room)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          // Instruction Text (Tap to expand modal if long)
+                                          Expanded(
+                                            child: SproutBouncyTap(
+                                              onTap: () {
+                                                _showExpandedInstructionModal(
+                                                  context,
+                                                  index + 1,
+                                                  actionTitle,
+                                                  cleanedStepText,
+                                                  actionBlocks,
+                                                  surfaceColor,
+                                                  primaryTextColor,
+                                                  secondaryTextColor,
+                                                  accentColor,
+                                                  borderColor,
+                                                );
+                                              },
+                                              child: Text(
                                                 cleanedStepText,
-                                                actionBlocks,
-                                                surfaceColor,
-                                                primaryTextColor,
-                                                secondaryTextColor,
-                                                accentColor,
-                                                borderColor,
-                                              );
-                                            },
-                                            child: Text(
-                                              cleanedStepText,
-                                              style:
-                                                  SproutTypography.body(
-                                                    color: primaryTextColor,
-                                                  ).copyWith(
-                                                    fontSize: 17,
-                                                    height: 1.58,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
+                                                style:
+                                                    SproutTypography.body(
+                                                      color: primaryTextColor,
+                                                    ).copyWith(
+                                                      fontSize: 19,
+                                                      height: 1.52,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
+                                        ],
+                                      ),
 
-                                    // Step At-a-Glance Chips: Ingredients & Heat Level
-                                    _buildStepAtAGlanceChips(
-                                      cleanedStepText,
-                                      primaryTextColor,
-                                      accentColor,
-                                    ),
-                                  ],
+                                      // Step At-a-Glance Chips: Ingredients & Heat Level
+                                      _buildStepAtAGlanceChips(
+                                        cleanedStepText,
+                                        primaryTextColor,
+                                        accentColor,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
 
-                              const SizedBox(height: 24),
-                            ],
+                                if (!_isTimerMorphedToTop &&
+                                    index == _currentStep &&
+                                    _timerSecondsRemaining > 0)
+                                  _stepClock(accentColor),
+                                const SizedBox(height: 24),
+                              ],
+                            ),
                           ),
                         );
                       },
                     ),
                   ),
-
                   // Bottom Navigation Controls: Back Button + Next Step
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
@@ -2749,10 +3111,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                         if (_currentStep > 0) ...[
                           SproutBouncyTap(
                             onTap: () {
-                              _pageController.previousPage(
-                                duration: const Duration(milliseconds: 250),
-                                curve: Curves.easeOut,
-                              );
+                              _goToStep(_currentStep - 1);
                             },
                             child: Container(
                               width: 52,
@@ -2783,14 +3142,50 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                           ),
                           const SizedBox(width: 12),
                         ],
+                        Tooltip(
+                          message: 'Add cooking timer',
+                          child: SproutBouncyTap(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              MultiTimerBar.showAddTimerSheet(
+                                context,
+                                controller: _multiTimerController,
+                              );
+                            },
+                            child: Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                color: surfaceColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: borderColor,
+                                  width: 1.2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(
+                                      alpha: _isLowLight ? 0.2 : 0.03,
+                                    ),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                Icons.add_alarm_rounded,
+                                size: 22,
+                                color: accentColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: SproutBouncyTap(
                             onTap: () {
                               if (_currentStep < totalSteps - 1) {
-                                _pageController.nextPage(
-                                  duration: const Duration(milliseconds: 250),
-                                  curve: Curves.easeOut,
-                                );
+                                _goToStep(_currentStep + 1);
                               } else {
                                 _completeCooking();
                               }
@@ -2810,24 +3205,32 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                                   ),
                                 ],
                               ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    _currentStep == totalSteps - 1
-                                        ? (_currentLanguage == 'hi'
-                                              ? 'पकाना पूरा हुआ ✓'
-                                              : 'Complete Recipe ✓')
-                                        : (_currentLanguage == 'hi'
-                                              ? 'अगला चरण →'
-                                              : 'Next Step →'),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      _currentStep == totalSteps - 1
+                                          ? (_currentLanguage == 'hi'
+                                                ? 'पकाना पूरा हुआ ✓'
+                                                : 'Complete Recipe ✓')
+                                          : (_currentLanguage == 'hi'
+                                                ? 'अगला चरण →'
+                                                : 'Next Step →'),
+                                      style: const TextStyle(
+                                        fontFamily: "Karla",
+                                        fontFamilyFallback:
+                                            SproutTypography.symbols,
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
