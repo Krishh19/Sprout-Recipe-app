@@ -1,3 +1,5 @@
+import '../../design/components/sprout_recipe_image.dart';
+import '../../models/recipe.dart';
 import '../../design/components/sprout_illustration.dart';
 
 import 'package:flutter/material.dart';
@@ -32,6 +34,8 @@ class SavedScreen extends ConsumerStatefulWidget {
 class _SavedScreenState extends ConsumerState<SavedScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  String _query = '';
+  final _covers = <String, Future<List<Recipe>>>{};
 
   @override
   void initState() {
@@ -118,9 +122,6 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark =
-        Theme.of(context).brightness == Brightness.dark ||
-        SproutColors.isDarkMode;
     final savedAsync = ref.watch(savedRecipesProvider);
     final collectionsAsync = ref.watch(collectionsProvider);
 
@@ -130,80 +131,79 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Screen Title & Action
           SafeArea(
             bottom: false,
-            left: true,
-            right: true,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              child: SproutPageTitle(
-                title: 'Saved Recipes',
-                asset: SproutAssets.mascotSuccess,
-                subtitle:
-                    '${savedAsync.value?.length ?? 0} saved · ${collectionsAsync.value?.length ?? 0} collections',
-                tint: SproutTint.lilac,
-                action: IconButton.filled(
-                  tooltip: 'New Collection',
-                  onPressed: _showCreateCollectionDialog,
-                  icon: const Icon(Icons.add_rounded),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Saved recipes', style: SproutTypography.h1()),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Your personal cookbook',
+                          style: SproutTypography.small(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SproutIllustration(
+                    SproutAssets.mascotSuccess,
+                    size: 64,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: TextField(
+              onChanged: (value) =>
+                  setState(() => _query = value.trim().toLowerCase()),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Find a recipe or collection',
+                hintStyle: SproutTypography.small(),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  color: SproutColors.secondaryInk,
+                ),
+                filled: true,
+                fillColor: SproutColors.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  vertical: 14,
+                  horizontal: 14,
                 ),
               ),
             ),
           ),
-          // Tab Bar
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 20.0),
-            padding: const EdgeInsets.all(3),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? SproutColors.nightElevatedSurface
-                  : SproutColors.softIvory,
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF284031)
-                    : SproutColors.subtleBorder,
-                width: 1.0,
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
             child: TabBar(
               controller: _tabController,
-              splashFactory: NoSplash.splashFactory,
-              overlayColor: WidgetStateProperty.all(Colors.transparent),
+              labelPadding: EdgeInsets.zero,
+              indicatorColor: SproutColors.accent,
               indicatorSize: TabBarIndicatorSize.tab,
-              indicator: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF244834)
-                    : SproutColors.forestGreen,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        (isDark
-                                ? SproutColors.nightAccent
-                                : SproutColors.forestGreen)
-                            .withValues(alpha: isDark ? 0.28 : 0.20),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-              labelColor: Colors.white,
-              unselectedLabelColor: isDark
-                  ? SproutColors.nightSecondaryInk
-                  : SproutColors.textSecondary,
+              indicatorWeight: 3,
+              labelColor: SproutColors.primaryInk,
+              unselectedLabelColor: SproutColors.secondaryInk,
               labelStyle: SproutTypography.smallBold(),
-              dividerColor: Colors.transparent,
-              tabs: const [
-                Tab(height: 38, text: 'Favorites'),
-                Tab(height: 38, text: 'Collections'),
+              dividerColor: SproutColors.border,
+              tabs: [
+                Tab(text: 'Favorites · ${savedAsync.value?.length ?? 0}'),
+                Tab(
+                  text: 'Collections · ${collectionsAsync.value?.length ?? 0}',
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 16),
-
           // Tab View Body with progressive scroll blur & shadow
           Expanded(
             child: SproutScrollShadowWrapper(
@@ -212,109 +212,128 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
                 children: [
                   // Favorites Tab
                   savedAsync.when(
-                    data: (recipes) => recipes.isEmpty
-                        ? SproutEmptyState(
-                            imageAsset: SproutAssets.emptyFavourite,
-                            title: 'No saved recipes yet',
-                            subtitle:
-                                'Tap the bookmark on a recipe to keep it here.',
-                            actionLabel: 'Explore Recipes',
-                            onAction: widget.onExploreTap,
+                    data: (all) {
+                      final recipes = all
+                          .where(
+                            (r) => '${r.displayTitle} ${r.cuisine}'
+                                .toLowerCase()
+                                .contains(_query),
                           )
-                        : ListView.builder(
-                            padding: EdgeInsets.fromLTRB(
-                              20,
-                              0,
-                              20,
-                              SproutSpacing.navClearance +
-                                  MediaQuery.paddingOf(context).bottom +
-                                  24,
-                            ),
-                            itemCount: recipes.length,
-                            itemBuilder: (context, index) {
-                              final recipe = recipes[index];
-                              return Dismissible(
-                                key: ValueKey('saved_${recipe.id}'),
-                                direction: DismissDirection.endToStart,
-                                background: Container(
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                  ),
-                                  margin: const EdgeInsets.only(bottom: 12),
-                                  decoration: BoxDecoration(
-                                    color: SproutColors.tomato,
-                                    borderRadius: SproutRadii.card,
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        'Remove',
-                                        style: SproutTypography.caption(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Icon(
-                                        Icons.bookmark_remove_outlined,
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                onDismissed: (direction) {
-                                  HapticFeedback.mediumImpact();
-                                  final removedRecipe = recipe;
-                                  ref
-                                      .read(savedRecipesProvider.notifier)
-                                      .toggleFavorite(removedRecipe);
-                                  ScaffoldMessenger.of(context)
-                                      .clearSnackBars();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Removed "${removedRecipe.title}" from saved',
-                                      ),
-                                      action: SnackBarAction(
-                                        label: 'UNDO',
-                                        textColor: SproutColors.sproutGreen,
-                                        onPressed: () {
-                                          ref
-                                              .read(
-                                                savedRecipesProvider.notifier,
-                                              )
-                                              .toggleFavorite(removedRecipe);
-                                        },
-                                      ),
-                                      behavior: SnackBarBehavior.floating,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
+                          .toList();
+                      if (recipes.isEmpty && _query.isNotEmpty) {
+                        return Center(
+                          child: Text(
+                            'No matching recipes',
+                            style: SproutTypography.bodyBold(),
+                          ),
+                        );
+                      }
+                      return recipes.isEmpty
+                          ? SproutEmptyState(
+                              imageAsset: SproutAssets.emptyFavourite,
+                              title: 'No saved recipes yet',
+                              subtitle: 'Tap the bookmark on a recipe to keep it here.',
+                              actionLabel: 'Explore Recipes',
+                              onAction: widget.onExploreTap,
+                            )
+                          : ListView.builder(
+                              padding: EdgeInsets.fromLTRB(
+                                20,
+                                0,
+                                20,
+                                SproutSpacing.navClearance +
+                                    MediaQuery.paddingOf(context).bottom +
+                                    24,
+                              ),
+                              itemCount: recipes.length,
+                              itemBuilder: (context, index) {
+                                final recipe = recipes[index];
+                                return Dismissible(
+                                  key: ValueKey('saved_${recipe.id}'),
+                                  direction: DismissDirection.endToStart,
+                                  background: Container(
+                                    alignment: Alignment.centerRight,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
                                     ),
-                                  );
-                                },
-                                child: SproutRecipeRow(
-                                  recipe: recipe,
-                                  onTap: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            RecipeDetailScreen(recipe: recipe),
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    decoration: BoxDecoration(
+                                      color: SproutColors.tomato,
+                                      borderRadius: SproutRadii.card,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          'Remove',
+                                          style: SproutTypography.caption(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Icon(
+                                          Icons.bookmark_remove_outlined,
+                                          color: Colors.white,
+                                          size: 22,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  onDismissed: (direction) {
+                                    HapticFeedback.mediumImpact();
+                                    final removedRecipe = recipe;
+                                    ref
+                                        .read(savedRecipesProvider.notifier)
+                                        .toggleFavorite(removedRecipe);
+                                    ScaffoldMessenger.of(context)
+                                        .clearSnackBars();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Removed "${removedRecipe.title}" from saved',
+                                        ),
+                                        action: SnackBarAction(
+                                          label: 'UNDO',
+                                          textColor: SproutColors.sproutGreen,
+                                          onPressed: () {
+                                            ref
+                                                .read(
+                                                  savedRecipesProvider.notifier,
+                                                )
+                                                .toggleFavorite(removedRecipe);
+                                          },
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
                                       ),
                                     );
                                   },
-                                  onFavoriteToggle: () {
-                                    ref
-                                        .read(savedRecipesProvider.notifier)
-                                        .toggleFavorite(recipe);
-                                  },
-                                ),
-                              );
-                            },
-                          ),
+                                  child: SproutRecipeRow(
+                                    recipe: recipe,
+                                    onTap: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => RecipeDetailScreen(
+                                            recipe: recipe,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    onFavoriteToggle: () {
+                                      ref
+                                          .read(savedRecipesProvider.notifier)
+                                          .toggleFavorite(recipe);
+                                    },
+                                  ),
+                                );
+                              },
+                            );
+                    },
                     loading: () => ListView.builder(
                       padding: EdgeInsets.fromLTRB(
                         20,
@@ -331,101 +350,165 @@ class _SavedScreenState extends ConsumerState<SavedScreen>
 
                   // Collections Tab
                   collectionsAsync.when(
-                    data: (colls) => colls.isEmpty
-                        ? SproutEmptyState(
-                            imageAsset: SproutAssets.emptyCollections,
-                            title: 'No collections yet',
-                            subtitle: 'Create themed collections to organize your recipes.',
-                            actionLabel: 'Create Collection',
-                            onAction: _showCreateCollectionDialog,
+                    data: (all) {
+                      final colls = all
+                          .where(
+                            (c) => '${c.name} ${c.description}'
+                                .toLowerCase()
+                                .contains(_query),
                           )
-                        : ListView.builder(
-                            padding: EdgeInsets.fromLTRB(
-                              20,
-                              0,
-                              20,
-                              MediaQuery.viewPaddingOf(context).bottom + 152,
-                            ),
-                            itemCount: colls.length,
-                            itemBuilder: (context, index) {
-                              final coll = colls[index];
-                              return SproutBouncyTap(
-                                onTap: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => CollectionDetailScreen(
-                                        collection: coll,
-                                        onExploreTap: widget.onExploreTap,
-                                      ),
+                          .toList();
+                      return ListView.builder(
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          MediaQuery.viewPaddingOf(context).bottom + 200,
+                        ),
+                        itemCount: colls.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index == 0) {
+                            return Column(
+                              children: [
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FilledButton.icon(
+                                    icon: const Icon(
+                                      Icons.create_new_folder_outlined,
+                                      size: 19,
                                     ),
-                                  );
-                                },
-                                child: Container(
-                                  margin: const EdgeInsets.only(bottom: 12),
-                                  padding: const EdgeInsets.all(16),
+                                    onPressed: _showCreateCollectionDialog,
+                                    label: const Text('New collection'),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                if (colls.isEmpty)
+                                  Text(
+                                    _query.isEmpty
+                                        ? 'Group your favorite dishes into collections.'
+                                        : 'No matching collections',
+                                    style: SproutTypography.small(),
+                                  ),
+                              ],
+                            );
+                          }
+                          final coll = colls[index - 1];
+                          final tint = [
+                            SproutTint.peach,
+                            SproutTint.lilac,
+                            SproutTint.mint,
+                            SproutTint.sky,
+                          ][all.indexOf(coll) % 4];
+                          return SproutBouncyTap(
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CollectionDetailScreen(
+                                    collection: coll,
+                                    onExploreTap: widget.onExploreTap,
+                                  ),
+                                ),
+                              );
+                              if (mounted) {
+                                setState(() => _covers.remove(coll.id));
+                              }
+                            },
+                            child: FutureBuilder<List<Recipe>>(
+                              future: _covers.putIfAbsent(
+                                coll.id,
+                                () => ref
+                                    .read(savedRepositoryProvider)
+                                    .fetchRecipesForCollection(coll.id),
+                              ),
+                              builder: (context, snapshot) {
+                                final recipes = snapshot.data;
+                                final first = recipes?.firstOrNull;
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 14),
+                                  padding: const EdgeInsets.all(14),
                                   decoration: BoxDecoration(
-                                    color: SproutColors.surface,
-                                    borderRadius: SproutRadii.card,
-                                    border: Border.all(
-                                      color: SproutColors.sage.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                    ),
+                                    color: tint.of(context),
+                                    borderRadius: BorderRadius.circular(24),
                                   ),
                                   child: Row(
                                     children: [
-                                      Container(
-                                        width: 48,
-                                        height: 48,
-                                        decoration: BoxDecoration(
-                                          color: SproutColors.sproutGreen
-                                              .withValues(alpha: 0.12),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
+                                      Transform.rotate(
+                                        angle: -.06,
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: SproutColors.surface,
+                                            borderRadius: BorderRadius.circular(
+                                              18,
+                                            ),
                                           ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.bookmark_rounded,
-                                          color: SproutColors.sproutGreen,
-                                          size: 24,
+                                          padding: const EdgeInsets.all(4),
+                                          child: first == null
+                                              ? SproutIllustration(
+                                                  index.isOdd
+                                                      ? SproutAssets
+                                                            .mascotCooking
+                                                      : SproutAssets
+                                                            .mascotThinking,
+                                                  size: 64,
+                                                )
+                                              : SproutRecipeImage(
+                                                  imageUrl: first.imageUrl,
+                                                  cuisine: first.cuisine,
+                                                  title: first.displayTitle,
+                                                  width: 64,
+                                                  height: 72,
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                ),
                                         ),
                                       ),
-                                      const SizedBox(width: 14),
+                                      const SizedBox(width: 16),
                                       Expanded(
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              coll.name,
-                                              style: SproutTypography.h3()
-                                                  .copyWith(fontSize: 17),
-                                            ),
-                                            if (coll
-                                                .description
-                                                .isNotEmpty) ...[
-                                              const SizedBox(height: 2),
+                                            if (recipes != null)
                                               Text(
-                                                coll.description,
-                                                style: SproutTypography.small(
+                                                recipes.length == 1
+                                                    ? '1 recipe'
+                                                    : '${recipes.length} recipes',
+                                                style: SproutTypography.caption(
                                                   color:
-                                                      SproutColors.secondaryInk,
+                                                      SproutColors.primaryInk,
                                                 ),
                                               ),
-                                            ],
+                                            Text(
+                                              coll.name,
+                                              style: SproutTypography.h3(),
+                                            ),
+                                            if (coll.description.isNotEmpty)
+                                              Text(
+                                                coll.description,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: SproutTypography.small(
+                                                  color:
+                                                      SproutColors.primaryInk,
+                                                ),
+                                              ),
                                           ],
                                         ),
                                       ),
                                       Icon(
                                         Icons.chevron_right_rounded,
-                                        color: SproutColors.muted,
+                                        color: SproutColors.primaryInk,
                                       ),
                                     ],
                                   ),
-                                ),
-                              );
-                            },
-                          ),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      );
+                    },
                     loading: () => ListView.builder(
                       padding: EdgeInsets.fromLTRB(
                         20,

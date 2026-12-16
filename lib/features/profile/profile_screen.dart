@@ -1,7 +1,10 @@
+import '../../design/components/kitchen_icon.dart';
+import 'widgets/gemini_settings.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../../services/notification_service.dart';
-import '../../design/components/sprout_frost.dart';
+
 import '../../design/components/sprout_illustration.dart';
 import '../../core/dietary_restrictions.dart';
 
@@ -10,11 +13,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/colors.dart';
-import '../../design/components/sprout_bouncy_tap.dart';
 import '../../design/components/sprout_empty_state.dart';
 import '../../design/components/sprout_filter_chip.dart';
 import '../../design/components/sprout_scaffold.dart';
-import '../../design/radii.dart';
 import '../../design/spacing.dart';
 import '../../design/sprout_assets.dart';
 import '../../design/components/sprout_recipe_image.dart';
@@ -133,7 +134,7 @@ class ProfileScreen extends ConsumerWidget {
                   Text(
                     '${history.length} completed',
                     style: SproutTypography.caption(
-                      color: SproutColors.sproutGreen,
+                      color: SproutColors.accent,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -186,9 +187,9 @@ class ProfileScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.verified_rounded,
-                            color: SproutColors.sproutGreen,
+                            color: SproutColors.accent,
                             size: 20,
                           ),
                         ],
@@ -385,7 +386,7 @@ class ProfileScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('My kitchen', style: SproutTypography.h2()),
+                              Text('My kitchen', style: SproutTypography.h1()),
                               Text(
                                 median == null
                                     ? 'Your cooking journal'
@@ -393,22 +394,6 @@ class ProfileScreen extends ConsumerWidget {
                                 style: SproutTypography.small(),
                               ),
                             ],
-                          ),
-                        ),
-                        IconButton.filledTonal(
-                          tooltip: 'Appearance',
-                          style: IconButton.styleFrom(
-                            backgroundColor: SproutColors.surface.withValues(
-                              alpha: .75,
-                            ),
-                            foregroundColor: SproutColors.primaryInk,
-                          ),
-                          onPressed: () => _showThemeModeSheet(context, ref),
-                          icon: Icon(
-                            isDark
-                                ? Icons.dark_mode_rounded
-                                : Icons.light_mode_rounded,
-                            size: 20,
                           ),
                         ),
                       ],
@@ -445,316 +430,220 @@ class ProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             // Section 6.4: Daily Macro & Nutrition Budgeting
-            DailyMacroBudgetCard(cookHistory: cookHistory),
-            const SizedBox(height: 24),
-
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 12, 16),
-              decoration: BoxDecoration(
-                color: SproutTint.peach.of(context).withValues(alpha: .55),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Diet & Cooking Preferences',
-                          style: TextStyle(
-                            fontFamily: 'Fraunces',
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: isDark
-                                ? SproutColors.nightPrimaryInk
-                                : SproutColors.forestGreen,
-                            letterSpacing: -0.2,
-                          ),
-                          maxLines: 2,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () =>
-                            _showEditPreferencesSheet(context, ref),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          'Edit',
-                          style: SproutTypography.smallBold(
-                            color: isDark
-                                ? SproutColors.nightAccent
-                                : SproutColors.sproutGreen,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (preferences.isEmpty)
-                    Text(
-                      'Choose diets, cuisines and foods to avoid.',
-                      style: SproutTypography.body(
-                        color: SproutColors.secondaryInk,
-                      ),
-                    )
-                  else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: preferences.map((p) {
-                        return Chip(
-                          label: Text(p),
-                          backgroundColor: SproutColors.surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: SproutRadii.borderPill,
-                            side: BorderSide(
-                              color: SproutColors.sage.withValues(alpha: 0.35),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                ],
-              ),
+            DailyMacroBudgetCard(
+              cookHistory: cookHistory,
+              day: ref.watch(kitchenDayProvider),
+              planned: ref.watch(mealPlanProvider).value ?? const [],
             ),
-            const SizedBox(height: 18),
-            // Kitchen tools
+            _section('Kitchen'),
             _buildGroupedCard(
               isDark: isDark,
               items: [
                 _buildSettingsRow(
-                  icon: Icons.shopping_bag_outlined,
-                  title: 'Shopping List',
-                  onTap: () => Navigator.of(context).push(
+                  icon: Icons.shopping_basket_outlined,
+                  title: 'Shopping list',
+                  onTap: () => Navigator.push(
+                    context,
                     MaterialPageRoute(
                       builder: (_) => const ShoppingListScreen(),
                     ),
                   ),
                 ),
                 _buildSettingsRow(
-                  icon: Icons.speed_outlined,
-                  title: 'Nutrition Goals',
-                  onTap: () => _showNutritionGoalsSheet(context),
+                  icon: Icons.calendar_month_outlined,
+                  title: 'Meal planner',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const MealPlannerScreen(),
+                    ),
+                  ),
                 ),
                 _buildSettingsRow(
-                  icon: Icons.notifications_none_rounded,
-                  title: 'Reminders',
-                  onTap: () => _showRemindersSheet(context),
-                ),
-                _buildSettingsRow(
-                  icon: Icons.settings_outlined,
-                  title: 'Settings',
-                  showDivider: false,
-                  onTap: () => _showSettingsSheet(context, ref),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-
-            // Kitchen history and staples
-            _buildGroupedCard(
-              isDark: isDark,
-              items: [
-                _buildSettingsRow(
-                  icon: Icons.kitchen_rounded,
-                  title: 'Kitchen Staples',
+                  icon: Icons.kitchen_outlined,
+                  title: 'Kitchen staples',
                   onTap: () => PantryStaplesSheet.show(context),
                 ),
                 _buildSettingsRow(
                   icon: Icons.history_rounded,
-                  title: 'Cook History',
+                  title: 'Cooking history',
                   showDivider: false,
                   onTap: () => _showCookHistorySheet(context, cookHistory),
                 ),
               ],
             ),
+            _section('Preferences'),
+            _buildGroupedCard(
+              isDark: isDark,
+              items: [
+                _buildSettingsRow(
+                  icon: Icons.restaurant_menu_rounded,
+                  title: 'Diet & Cooking Preferences',
+                  subtitle: preferences.isEmpty
+                      ? 'Diets, cuisines and foods to avoid'
+                      : preferences.join(' · '),
+                  onTap: () => _showEditPreferencesSheet(context, ref),
+                ),
+                _buildSettingsRow(
+                  icon: Icons.settings_outlined,
+                  title: 'Settings',
+                  subtitle: 'Appearance, Gemini AI and reminders',
+                  showDivider: false,
+                  onTap: () => _openSettings(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 58),
           ],
         ),
       ),
     );
   }
 
-  String _getThemeSubtitle(ThemeMode mode) {
-    switch (mode) {
-      case ThemeMode.system:
-        final platformDark =
-            WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-            Brightness.dark;
-        return 'System Default (${platformDark ? "Dark" : "Light"})';
-      case ThemeMode.light:
-        return 'Light Mode (Cream & Sage)';
-      case ThemeMode.dark:
-        return 'Dark Mode (Deep Emerald)';
-    }
-  }
+  Widget _section(String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),
+    child: Semantics(
+      header: true,
+      child: Text(label, style: SproutTypography.h3()),
+    ),
+  );
 
-  void _showThemeModeSheet(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final currentMode = ref.watch(themeModeProvider);
-        return SafeArea(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              color: SproutColors.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
+  void _openSettings(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (page) => Consumer(
+          builder: (ctx, ref, _) {
+            final dark = Theme.of(ctx).brightness == Brightness.dark;
+            final mode = ref.watch(themeModeProvider);
+            return Scaffold(
+              appBar: AppBar(
+                title: Text('Settings', style: SproutTypography.h2()),
+                centerTitle: false,
               ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: SproutColors.sage.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+              body: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _section('Appearance'),
+                      _buildGroupedCard(
+                        isDark: dark,
+                        items: [
+                          Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Row(
+                              children: [
+                                for (final (value, label, icon) in [
+                                  (
+                                    ThemeMode.system,
+                                    'System',
+                                    Icons.brightness_auto_outlined,
+                                  ),
+                                  (
+                                    ThemeMode.light,
+                                    'Light',
+                                    Icons.light_mode_outlined,
+                                  ),
+                                  (
+                                    ThemeMode.dark,
+                                    'Dark',
+                                    Icons.dark_mode_outlined,
+                                  ),
+                                ])
+                                  Expanded(
+                                    child: Semantics(
+                                      selected: value == mode,
+                                      button: true,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(16),
+                                        onTap: () => ref
+                                            .read(themeModeProvider.notifier)
+                                            .setThemeMode(value),
+                                        child: AnimatedContainer(
+                                          duration:
+                                              MediaQuery.disableAnimationsOf(
+                                                ctx,
+                                              )
+                                              ? Duration.zero
+                                              : const Duration(
+                                                  milliseconds: 180,
+                                                ),
+                                          decoration: BoxDecoration(
+                                            color: value == mode
+                                                ? SproutTint.mint.of(ctx)
+                                                : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 12,
+                                          ),
+                                          child: Column(
+                                            children: [
+                                              Icon(
+                                                icon,
+                                                size: 21,
+                                                color: SproutColors.primaryInk,
+                                              ),
+                                              const SizedBox(height: 5),
+                                              Text(
+                                                label,
+                                                style: value == mode
+                                                    ? SproutTypography.smallBold()
+                                                    : SproutTypography.small(),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      _section('Scanning & translation'),
+                      const GeminiSettings(),
+                      _section('Notifications'),
+                      _buildGroupedCard(
+                        isDark: dark,
+                        items: [
+                          _buildSettingsRow(
+                            icon: Icons.notifications_none_rounded,
+                            title: 'Reminders',
+                            subtitle: 'Meal ideas, groceries and timers',
+                            showDivider: false,
+                            onTap: () => _showRemindersSheet(ctx),
+                          ),
+                        ],
+                      ),
+                      _section('About'),
+                      _buildGroupedCard(
+                        isDark: dark,
+                        items: [
+                          _buildSettingsRow(
+                            icon: Icons.info_outline_rounded,
+                            title: 'About Sprout',
+                            onTap: () => _showAboutSproutSheet(ctx),
+                          ),
+                          _buildSettingsRow(
+                            icon: Icons.article_outlined,
+                            title: 'Terms & Conditions',
+                            showDivider: false,
+                            onTap: () => _showTermsAndConditionsSheet(ctx),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                Text('Appearance & Theme', style: SproutTypography.h3()),
-                const SizedBox(height: 6),
-                Text(
-                  'Choose how Sprout looks while you cook and explore recipes.',
-                  style: SproutTypography.caption(
-                    color: SproutColors.secondaryInk,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _buildThemeOptionTile(
-                  ctx: ctx,
-                  ref: ref,
-                  mode: ThemeMode.system,
-                  currentMode: currentMode,
-                  icon: Icons.brightness_auto_rounded,
-                  title: 'System Default',
-                  subtitle:
-                      'Automatically matches your device dark/light setting',
-                ),
-                _buildThemeOptionTile(
-                  ctx: ctx,
-                  ref: ref,
-                  mode: ThemeMode.light,
-                  currentMode: currentMode,
-                  icon: Icons.light_mode_rounded,
-                  title: 'Light Mode',
-                  subtitle:
-                      'Warm artisanal cream canvas with sage green accents',
-                ),
-                _buildThemeOptionTile(
-                  ctx: ctx,
-                  ref: ref,
-                  mode: ThemeMode.dark,
-                  currentMode: currentMode,
-                  icon: Icons.dark_mode_rounded,
-                  title: 'Dark Mode',
-                  subtitle:
-                      'Deep kitchen emerald night canvas with mint accents',
-                ),
-                const SizedBox(height: 12),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildThemeOptionTile({
-    required BuildContext ctx,
-    required WidgetRef ref,
-    required ThemeMode mode,
-    required ThemeMode currentMode,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-  }) {
-    final isSelected = currentMode == mode;
-    return SproutBouncyTap(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        ref.read(themeModeProvider.notifier).setThemeMode(mode);
-        Navigator.of(ctx).pop();
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? SproutColors.accent.withValues(alpha: 0.12)
-              : SproutColors.canvas,
-          borderRadius: SproutRadii.card,
-          border: Border.all(
-            color: isSelected
-                ? SproutColors.accent
-                : SproutColors.sage.withValues(alpha: 0.2),
-            width: isSelected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? SproutColors.accent.withValues(alpha: 0.2)
-                    : SproutColors.surface,
-                shape: BoxShape.circle,
               ),
-              child: Icon(
-                icon,
-                color: isSelected
-                    ? SproutColors.accent
-                    : SproutColors.primaryInk,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: SproutTypography.body(
-                      fontWeight: isSelected
-                          ? FontWeight.w700
-                          : FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: SproutTypography.small(
-                      color: SproutColors.secondaryInk,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              Icon(
-                Icons.check_circle_rounded,
-                color: SproutColors.accent,
-                size: 22,
-              ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -817,82 +706,70 @@ class ProfileScreen extends ConsumerWidget {
     required VoidCallback onTap,
     bool showDivider = true,
   }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              onTap();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
+    return Material(
+      color: Colors.transparent,
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 4,
+            ),
+            leading: Builder(
+              builder: (context) => Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: SproutTint.mint.of(context),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: switch (icon) {
+                  Icons.shopping_basket_outlined => KitchenIcon(
+                    KitchenSymbol.basket,
+                    color: SproutColors.primaryInk,
                     size: 22,
-                    color: SproutColors.primaryInk.withValues(alpha: 0.85),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: subtitle == null
-                        ? Text(
-                            title,
-                            style:
-                                SproutTypography.body(
-                                  fontWeight: FontWeight.w600,
-                                ).copyWith(
-                                  fontSize: 16,
-                                  color: SproutColors.primaryInk,
-                                  letterSpacing: -0.2,
-                                ),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                style:
-                                    SproutTypography.body(
-                                      fontWeight: FontWeight.w600,
-                                    ).copyWith(
-                                      fontSize: 16,
-                                      color: SproutColors.primaryInk,
-                                      letterSpacing: -0.2,
-                                    ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                subtitle,
-                                style: SproutTypography.small(
-                                  color: SproutColors.secondaryInk,
-                                ),
-                              ),
-                            ],
-                          ),
+                  Icons.calendar_month_outlined => KitchenIcon(
+                    KitchenSymbol.planner,
+                    color: SproutColors.primaryInk,
+                    size: 22,
                   ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: SproutColors.secondaryInk.withValues(alpha: 0.55),
+                  Icons.restaurant_menu_rounded => KitchenIcon(
+                    KitchenSymbol.bowl,
+                    color: SproutColors.primaryInk,
+                    size: 22,
                   ),
-                ],
+                  _ => Icon(icon, size: 21, color: SproutColors.primaryInk),
+                },
               ),
             ),
+            title: Text(title, style: SproutTypography.bodyBold()),
+            subtitle: subtitle == null
+                ? null
+                : Text(
+                    subtitle,
+                    style: SproutTypography.small(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              color: SproutColors.secondaryInk,
+            ),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
           ),
-        ),
-        if (showDivider)
-          Divider(
-            height: 1,
-            thickness: 0.8,
-            indent: 56,
-            endIndent: 20,
-            color: SproutColors.sage.withValues(alpha: 0.14),
-          ),
-      ],
+          if (showDivider)
+            Divider(
+              height: 1,
+              indent: 70,
+              endIndent: 16,
+              color: SproutColors.border,
+            ),
+        ],
+      ),
     );
   }
 
@@ -920,7 +797,13 @@ class ProfileScreen extends ConsumerWidget {
           ) => SwitchListTile(
             secondary: Icon(icon),
             title: Text(title, style: SproutTypography.bodyBold()),
-            subtitle: Text(subtitle),
+            subtitle: Text(subtitle, style: SproutTypography.small()),
+            inactiveTrackColor: SproutColors.secondaryInk.withValues(
+              alpha: .38,
+            ),
+            inactiveThumbColor: SproutColors.surface,
+            activeTrackColor: SproutColors.accent,
+            activeThumbColor: SproutColors.canvas,
             value: values[kind]!,
             onChanged: busy
                 ? null
@@ -960,7 +843,9 @@ class ProfileScreen extends ConsumerWidget {
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: SproutFrost(
+              child: Material(
+                color: SproutColors.surface,
+                borderRadius: BorderRadius.circular(28),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.symmetric(
                     vertical: 16,
@@ -969,7 +854,8 @@ class ProfileScreen extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Reminders', style: SproutTypography.h3()),
+                      Text('Reminders', style: SproutTypography.h2()),
+                      const SizedBox(height: 10),
                       if (!kIsWeb &&
                           defaultTargetPlatform == TargetPlatform.android) ...[
                         tile(
@@ -1005,245 +891,6 @@ class ProfileScreen extends ConsumerWidget {
             ),
           );
         },
-      ),
-    );
-  }
-
-  void _showNutritionGoalsSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            color: SproutColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: SproutColors.sage.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Nutrition Goals 🎯', style: SproutTypography.h3()),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Personal daily macro targets based on your dietary pattern.',
-                style: SproutTypography.caption(
-                  color: SproutColors.secondaryInk,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildMacroGoalCard(
-                      label: 'Calories',
-                      target: '2,000',
-                      unit: 'kcal / day',
-                      color: SproutColors.sproutGreen,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildMacroGoalCard(
-                      label: 'Protein',
-                      target: '65g',
-                      unit: '15% split',
-                      color: SproutColors.butter,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildMacroGoalCard(
-                      label: 'Carbohydrates',
-                      target: '225g',
-                      unit: '55% split',
-                      color: SproutColors.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildMacroGoalCard(
-                      label: 'Healthy Fats',
-                      target: '55g',
-                      unit: '30% split',
-                      color: SproutColors.leaf,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  icon: const Icon(Icons.calendar_month_rounded, size: 18),
-                  label: Text(
-                    'Open 7-Day Meal Planner',
-                    style: SproutTypography.bodyBold(color: Colors.white),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SproutColors.sproutGreen,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    elevation: 0,
-                  ),
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const MealPlannerScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMacroGoalCard({
-    required String label,
-    required String target,
-    required String unit,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: SproutColors.canvas,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: SproutTypography.smallBold(
-                  color: SproutColors.secondaryInk,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(target, style: SproutTypography.h3().copyWith(fontSize: 20)),
-          Text(
-            unit,
-            style: SproutTypography.caption(color: SproutColors.secondaryInk),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showSettingsSheet(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            color: SproutColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: SproutColors.sage.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Settings ⚙️', style: SproutTypography.h3()),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _buildSettingsRow(
-                icon: Icons.contrast_rounded,
-                title: 'Appearance & Theme',
-                subtitle: _getThemeSubtitle(ref.watch(themeModeProvider)),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _showThemeModeSheet(context, ref);
-                },
-              ),
-              _buildSettingsRow(
-                icon: Icons.info_outline_rounded,
-                title: 'About Sprout',
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _showAboutSproutSheet(context);
-                },
-              ),
-              _buildSettingsRow(
-                icon: Icons.description_outlined,
-                title: 'Terms & Conditions',
-                showDivider: false,
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _showTermsAndConditionsSheet(context);
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1311,58 +958,35 @@ class ProfileScreen extends ConsumerWidget {
                           letterSpacing: -0.3,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: SproutColors.sproutGreen.withValues(
-                            alpha: 0.12,
-                          ),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          'Version 1.0.0 (Production Release)',
-                          style: SproutTypography.caption(
-                            color: SproutColors.sproutGreen,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 24),
-                Text('About Sprout', style: SproutTypography.bodyBold()),
+                Text('About Sprout', style: SproutTypography.h3()),
                 const SizedBox(height: 8),
                 Text(
-                  'Sprout is your intelligent culinary assistant designed to bring joy, creativity, and ease to home cooking. By combining smart ingredient recognition, AI-powered substitutions, and nutritional science, Sprout turns whatever is in your kitchen into delicious, wholesome meals.',
-                  style: SproutTypography.body(
-                    color: SproutColors.secondaryInk,
-                  ),
+                  'Find recipes for the ingredients you have, save your favorites and plan the week.',
+                  style: SproutTypography.small(),
                 ),
                 const SizedBox(height: 20),
-                Text(
-                  'Key Features & Technology',
-                  style: SproutTypography.bodyBold(),
-                ),
+                Text('In your kitchen', style: SproutTypography.bodyBold()),
                 const SizedBox(height: 10),
                 _buildAboutFeatureTile(
                   icon: Icons.bolt_rounded,
-                  title: 'High-Speed AI Nutrition',
-                  description: 'Per-serving calories, macro splits, and dietary insights powered server-side by Groq (Qwen 3.8 27B) and Gemini.',
+                  title: 'Nutrition estimates',
+                  description:
+                      'Estimated calories and macronutrients per serving.',
                 ),
                 _buildAboutFeatureTile(
                   icon: Icons.camera_alt_outlined,
-                  title: 'Multimodal Pantry Scanner',
+                  title: 'Ingredient scanner',
                   description: 'Snap photos of your fridge or countertop to automatically detect fresh ingredients and staples.',
                 ),
                 _buildAboutFeatureTile(
                   icon: Icons.swap_horiz_rounded,
-                  title: 'Smart Culinary Substitutions',
-                  description: 'Missing an ingredient? Get chef-approved swaps and ratio adjustments tailored to each dish.',
+                  title: 'Ingredient swaps',
+                  description:
+                      'Find alternatives when you’re missing an ingredient.',
                 ),
                 _buildAboutFeatureTile(
                   icon: Icons.translate_rounded,
@@ -1372,7 +996,7 @@ class ProfileScreen extends ConsumerWidget {
                 _buildAboutFeatureTile(
                   icon: Icons.security_rounded,
                   title: 'Privacy & Cloud Security',
-                  description: 'Zero hardcoded keys in the app. All AI processing runs through encrypted Supabase Edge Functions.',
+                  description: 'Recipes and saved translations live on your device. Shared AI uses Vercel. Personal keys stay in device secure storage and go only to Google.',
                 ),
                 const SizedBox(height: 20),
                 Center(
@@ -1427,7 +1051,7 @@ class ProfileScreen extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Terms & Conditions 📜', style: SproutTypography.h3()),
+                    Text('Terms & Conditions', style: SproutTypography.h3()),
                     IconButton(
                       icon: const Icon(Icons.close_rounded),
                       onPressed: () => Navigator.of(ctx).pop(),
@@ -1452,11 +1076,11 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 _buildTermsSection(
                   title: '3. AI Features & Accuracy',
-                  body: 'Sprout uses multimodal vision and language models (via Groq and Google Gemini) to recognize ingredients and translate recipes. While we strive for high accuracy, AI interpretations may occasionally misidentify items. Please verify ingredients before consuming.',
+                  body: 'Sprout uses Google Gemini to recognize ingredients and translate recipes. While we strive for high accuracy, AI interpretations may occasionally misidentify items. Please verify ingredients before consuming.',
                 ),
                 _buildTermsSection(
                   title: '4. Privacy & Data Handling',
-                  body: 'Sprout values your privacy. Photos scanned for ingredient recognition are processed in real time and are not sold or shared with third-party advertisers. All server requests are encrypted and authenticated via Supabase.',
+                  body: 'Scanning sends the selected image to Gemini. Translation sends recipe text. Shared requests pass through Vercel with Android device proof. Personal requests go directly to Google. Google may review or use free-tier inputs to improve its products. Keep private details out of photos and recipes. ImageKit delivers recipe photos.',
                 ),
                 _buildTermsSection(
                   title: '5. Intellectual Property',
@@ -1507,10 +1131,10 @@ class ProfileScreen extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: SproutColors.sproutGreen.withValues(alpha: 0.1),
+              color: SproutColors.accent.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: SproutColors.sproutGreen, size: 18),
+            child: Icon(icon, color: SproutColors.accent, size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(

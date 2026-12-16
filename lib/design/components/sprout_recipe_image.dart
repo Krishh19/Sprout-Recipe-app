@@ -107,7 +107,11 @@ class SproutRecipeImage extends StatelessWidget {
     return ClipRRect(
       borderRadius: effectiveRadius,
       child: CachedNetworkImage(
-        imageUrl: validUrl,
+        imageUrl: FoodImageHelper.deliveryUrl(
+          validUrl,
+          width: computedCacheWidth,
+          detail: isDetail,
+        ),
         width: width,
         height: height,
         fit: fit,

@@ -24,20 +24,12 @@ void main() {
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('wakelock_plus'), (message) async => null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('flutter_tts'), (message) async => 1);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('speech_to_text'), (message) async => true);
     SharedPreferences.setMockInitialValues({});
   });
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('wakelock_plus'), null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('flutter_tts'), null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('speech_to_text'), null);
   });
 
   const testRecipe = Recipe(
@@ -56,7 +48,7 @@ void main() {
   );
 
   group('Cooking Mode Simplification Tests', () {
-    testWidgets('Renders single Ask Sprout button with mic icon and NO recitation buttons', (tester) async {
+    testWidgets('Renders CookingScreen without Ask Sprout or recitation buttons', (tester) async {
       await tester.pumpWidget(
         const ProviderScope(
           child: MaterialApp(
@@ -68,9 +60,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // 1. Verify single Ask Sprout button exists with microphone icon
-      expect(find.text('Ask Sprout'), findsOneWidget);
-      expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
+      // 1. Verify Ask Sprout button and microphone icon are removed
+      expect(find.text('Ask Sprout'), findsNothing);
+      expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
 
       // 2. Verify recipe recitation button is completely absent from instruction card
       expect(find.byTooltip('Read step aloud'), findsNothing);
@@ -97,41 +89,6 @@ void main() {
 
       // 5. Verify Next Step navigation still functions
       expect(find.text('Next Step →'), findsOneWidget);
-    });
-
-    testWidgets('Tapping Ask Sprout triggers voice session and compact status indicator', (tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
-            home: CookingScreen(recipe: testRecipe),
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Initially compact voice status close tooltip is hidden
-      expect(find.byTooltip('Close'), findsNothing);
-
-      // Tap Ask Sprout button to toggle voice session ON
-      await tester.tap(find.text('Ask Sprout'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Compact status indicator appears (e.g. Connecting / Listening)
-      expect(find.byTooltip('Close'), findsOneWidget);
-
-      // Instructions remain 100% visible while voice is active
-      expect(find.textContaining('Heat oil in a heavy-bottomed pot'), findsOneWidget);
-
-      // Tap close button on the compact indicator to release resources
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Compact indicator is dismissed
-      expect(find.byTooltip('Close'), findsNothing);
     });
   });
 

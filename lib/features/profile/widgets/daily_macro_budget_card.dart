@@ -1,3 +1,5 @@
+import '../../../models/meal_plan_item.dart';
+import '../../../repositories/nutrition_service.dart';
 import '../../../design/components/sprout_frost.dart';
 
 import 'package:flutter/material.dart';
@@ -15,7 +17,14 @@ import '../../../models/cook_history_item.dart';
 class DailyMacroBudgetCard extends StatefulWidget {
   final List<CookHistoryItem> cookHistory;
 
-  const DailyMacroBudgetCard({super.key, required this.cookHistory});
+  final List<MealPlanItem> planned;
+  final DateTime? day;
+  const DailyMacroBudgetCard({
+    super.key,
+    required this.cookHistory,
+    this.planned = const [],
+    this.day,
+  });
 
   @override
   State<DailyMacroBudgetCard> createState() => _DailyMacroBudgetCardState();
@@ -187,7 +196,7 @@ class _DailyMacroBudgetCardState extends State<DailyMacroBudgetCard> {
     final isDark =
         Theme.of(context).brightness == Brightness.dark ||
         SproutColors.isDarkMode;
-    final now = DateTime.now();
+    final now = widget.day ?? DateTime.now();
     final cookedToday = widget.cookHistory.where((item) {
       return item.cookedAt.year == now.year &&
           item.cookedAt.month == now.month &&
@@ -205,6 +214,37 @@ class _DailyMacroBudgetCardState extends State<DailyMacroBudgetCard> {
           (item) => item.nutritionPerServing!.scale(item.portions!.toDouble()),
         )
         .toList();
+    final loggedCalories = estimatedNutrition.fold(
+      0,
+      (sum, n) => sum + n.calories,
+    );
+    // Allocate each logged portion once, even when a recipe appears in several slots.
+    final logged = <String, int>{};
+    for (final entry in mealsWithNutrition) {
+      logged.update(
+        entry.recipeId,
+        (n) => n + entry.portions!,
+        ifAbsent: () => entry.portions!,
+      );
+    }
+    var plannedPortions = 0;
+    for (final meal in widget.planned.where(
+      (m) => DateUtils.isSameDay(m.date, now),
+    )) {
+      final key = meal.recipe.id;
+      final count = meal.servings ?? meal.recipe.servings;
+      if (count <= 0) continue;
+      final cooked = logged[key] ?? 0;
+      final covered = cooked.clamp(0, count);
+      logged[key] = cooked - covered;
+      if (covered == count) continue;
+      final remaining = count - covered;
+      plannedPortions += remaining;
+      estimatedNutrition.add(
+        NutritionService.calculateHeuristicNutrition(meal.recipe)
+            .scale(remaining.toDouble()),
+      );
+    }
     final estCalories = estimatedNutrition.fold(
       0,
       (sum, item) => sum + item.calories,
@@ -325,7 +365,9 @@ class _DailyMacroBudgetCardState extends State<DailyMacroBudgetCard> {
                       style: SproutTypography.bodyBold(),
                     ),
                     Text(
-                      '${cookedToday.length} ${cookedToday.length == 1 ? 'meal' : 'meals'} today',
+                      plannedPortions > 0
+                          ? '$loggedCalories logged · ${estCalories - loggedCalories} planned'
+                          : '${cookedToday.length} ${cookedToday.length == 1 ? 'meal' : 'meals'} today',
                       style: SproutTypography.caption(),
                     ),
                   ],
@@ -336,7 +378,9 @@ class _DailyMacroBudgetCardState extends State<DailyMacroBudgetCard> {
           const SizedBox(height: 8),
           const SizedBox(height: 8),
           Text(
-            cookedToday.length > mealsWithNutrition.length
+            plannedPortions > 0
+                ? 'Estimate includes $plannedPortions planned ${plannedPortions == 1 ? 'serving' : 'servings'} for today.'
+                : cookedToday.length > mealsWithNutrition.length
                 ? 'Estimated totals from logged portions. Some cooks have no nutrition logged.'
                 : 'Estimated totals from logged portions.',
             style: SproutTypography.caption(color: SproutColors.secondaryInk),

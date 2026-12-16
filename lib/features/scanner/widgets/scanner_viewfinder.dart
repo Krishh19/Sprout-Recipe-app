@@ -26,12 +26,9 @@ class ScannerViewfinder extends StatefulWidget {
 }
 
 class _ScannerViewfinderState extends State<ScannerViewfinder>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late AnimationController _laserController;
   late Animation<double> _laserAnimation;
-
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
 
   @override
   void initState() {
@@ -44,15 +41,6 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
     );
     _laserAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _laserController, curve: Curves.easeInOutSine),
-    );
-
-    // Subtle pulse for active status indicator
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    );
-    _pulseAnimation = Tween<double>(begin: 0.85, end: 1.15).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
   }
 
@@ -73,14 +61,11 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
         MediaQuery.disableAnimationsOf(context)) {
       _laserController.stop();
       _laserController.value = widget.isAnalyzing ? .5 : 1;
-      _pulseController.stop();
       return;
     }
     if (widget.isAnalyzing) {
       _laserController.repeat(reverse: true);
-      _pulseController.repeat(reverse: true);
     } else {
-      _pulseController.reset();
       _laserController.forward(from: 0);
     }
   }
@@ -88,7 +73,6 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
   @override
   void dispose() {
     _laserController.dispose();
-    _pulseController.dispose();
     super.dispose();
   }
 
@@ -132,8 +116,7 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
           fit: StackFit.expand,
           children: [
             // 1. Background Image Layer: Captured photo when analyzing, else clean preview backdrop
-            if (widget.isAnalyzing &&
-                widget.capturedImageBytes != null &&
+            if (widget.capturedImageBytes != null &&
                 widget.capturedImageBytes!.isNotEmpty)
               Image.memory(
                 widget.capturedImageBytes!,
@@ -193,69 +176,7 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
               strokeWidth: 3.2,
             ),
 
-            // 5. Analyzing State: Animated Laser Beam & Status Pill
-            if (widget.isAnalyzing) ...[
-              // Scanning Status Pill Badge (Top Left)
-              Positioned(
-                top: 14,
-                left: 14,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xE6133118),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFF69F0AE).withValues(alpha: 0.6),
-                      width: 1.0,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF69F0AE).withValues(alpha: 0.30),
-                        blurRadius: 10,
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedBuilder(
-                        animation: _pulseAnimation,
-                        builder: (context, _) {
-                          return Transform.scale(
-                            scale: _pulseAnimation.value,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF69F0AE),
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Color(0xFF69F0AE),
-                                    blurRadius: 6,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Analyzing ingredients with AI...',
-                        style: SproutTypography.caption(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ).copyWith(letterSpacing: 0.3, fontSize: 11.5),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ] else ...[
+            if (!widget.isAnalyzing && widget.capturedImageBytes == null) ...[
               // 6. Idle State: Clean, concise guidance inside overlay's safe area
               Positioned(
                 bottom: 20,
@@ -286,7 +207,7 @@ class _ScannerViewfinderState extends State<ScannerViewfinder>
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'Point at ingredients',
+                            'Keep ingredients in focus',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: SproutTypography.caption(

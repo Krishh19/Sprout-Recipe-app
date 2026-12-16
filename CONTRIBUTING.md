@@ -15,10 +15,9 @@ This project and everyone participating in it is governed by the [Sprout Code of
 ### 1. Prerequisites
 
 Make sure you have installed:
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) (v3.13.0 or higher)
-- [Dart SDK](https://dart.dev/get-dart)
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) with Dart 3.13 or later in the 3.x series
 - Android Studio / VS Code with Flutter extensions
-- [Supabase CLI](https://supabase.com/docs/guides/cli) (optional, for edge function development)
+- Node.js and OpenSSL for [optional backend tests](backend/README.md)
 
 ### 2. Fork and Clone
 

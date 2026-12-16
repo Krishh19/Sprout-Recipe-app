@@ -6,7 +6,6 @@ import 'package:sprout/features/cooking/cooking_screen.dart';
 import 'package:sprout/features/recipes/recipe_detail_screen.dart';
 import 'package:sprout/models/recipe.dart';
 import 'package:sprout/services/recipe_translation_service.dart';
-import 'package:sprout/services/gemini_tts_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -114,22 +113,6 @@ void main() {
         RecipeTranslationService.extractHindiDurationSeconds('तवा गरम करें'),
         equals(120),
       );
-    });
-  });
-
-  group('GeminiTtsService formatCookingText Tests', () {
-    test('formatCookingText formats English steps correctly with Step prefix and pauses', () {
-      final formatted = GeminiTtsService.formatCookingText('Preheat tawa. Sauté onions; then add spices.', 1, isHindi: false);
-      expect(formatted, contains('Step 1. <short pause>'));
-      expect(formatted, contains('Preheat tawa. <short pause>'));
-      expect(formatted, contains('Sauté onions; <short pause>'));
-    });
-
-    test('formatCookingText formats Hindi steps correctly with चरण prefix and danda pauses', () {
-      final formatted = GeminiTtsService.formatCookingText('कढ़ाई में तेल गरम करें। मसाला भूनें; फिर नमक डालें।', 1, isHindi: true);
-      expect(formatted, contains('चरण 1. <short pause>'));
-      expect(formatted, contains('कढ़ाई में तेल गरम करें. <short pause>'));
-      expect(formatted, contains('मसाला भूनें; <short pause>'));
     });
   });
 

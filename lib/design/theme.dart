@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'colors.dart';
+import 'typography.dart';
 
 /// Reactive Material 3 ThemeExtension carrying Sprout's semantic tokens.
 @immutable
@@ -114,6 +115,22 @@ extension SproutThemeX on BuildContext {
 class SproutTheme {
   SproutTheme._();
 
+  static TextTheme _type(SproutColorScheme colors) => TextTheme(
+    displaySmall: SproutTypography.display(color: colors.textPrimary),
+    headlineLarge: SproutTypography.h1(color: colors.textPrimary),
+    headlineMedium: SproutTypography.h2(color: colors.textPrimary),
+    headlineSmall: SproutTypography.h3(color: colors.textPrimary),
+    titleLarge: SproutTypography.h3(color: colors.textPrimary),
+    titleMedium: SproutTypography.bodyBold(color: colors.textPrimary),
+    titleSmall: SproutTypography.smallBold(color: colors.textPrimary),
+    bodyLarge: SproutTypography.body(color: colors.textPrimary),
+    bodyMedium: SproutTypography.small(color: colors.textPrimary),
+    bodySmall: SproutTypography.caption(color: colors.textSecondary),
+    labelLarge: SproutTypography.button(color: colors.textPrimary),
+    labelMedium: SproutTypography.smallBold(color: colors.textSecondary),
+    labelSmall: SproutTypography.caption(color: colors.textSecondary),
+  );
+
   /// Light Mode: Warm paper canvas, soft ivory card surfaces, deep botanical forest green brand
   static ThemeData get lightTheme {
     return ThemeData(
@@ -121,6 +138,7 @@ class SproutTheme {
       brightness: Brightness.light,
       scaffoldBackgroundColor: SproutColors.lightCanvas,
       extensions: const [SproutColorScheme.light],
+      textTheme: _type(SproutColorScheme.light),
       colorScheme: ColorScheme.fromSeed(
         seedColor: SproutColors.forestGreen,
         brightness: Brightness.light,
@@ -198,6 +216,7 @@ class SproutTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: SproutColors.nightCanvas,
       extensions: const [SproutColorScheme.dark],
+      textTheme: _type(SproutColorScheme.dark),
       colorScheme: ColorScheme.fromSeed(
         seedColor: SproutColors.nightAccent,
         brightness: Brightness.dark,

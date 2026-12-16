@@ -1,3 +1,4 @@
+import '../../design/components/kitchen_icon.dart';
 import '../../design/components/sprout_illustration.dart';
 
 import 'package:flutter/material.dart';
@@ -121,12 +122,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final canvas = [
-      dark ? SproutColors.nightSurface : SproutColors.warmPaper,
-      SproutTint.mint.of(context),
-      SproutTint.peach.of(context),
-      SproutTint.sky.of(context),
-    ][_step];
+    final canvas = dark ? SproutColors.nightSurface : SproutColors.warmPaper;
     final ink = dark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen;
     final secondary = dark
         ? SproutColors.nightSecondaryInk
@@ -161,6 +157,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         onPressed: _finishing
                             ? null
                             : () => _finish(saveChoices: false),
+                        style: TextButton.styleFrom(
+                          foregroundColor: ink,
+                          backgroundColor: ink.withValues(alpha: .06),
+                        ),
                         child: const Text('Skip'),
                       ),
                     ],
@@ -176,10 +176,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     itemCount: _lastPage + 1,
                     itemBuilder: (context, index) => index == _lastPage
                         ? _preferences(ink, secondary)
-                        : _intro(context, _slides[index], ink, secondary),
+                        : _intro(context, index, ink, secondary),
                   ),
                 ),
-                _dock(context, canvas, ink, accent),
+                _dock(context, ink, accent),
               ],
             ),
           ),
@@ -188,69 +188,148 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  Widget _intro(
-    BuildContext context,
-    ({String image, String title, String description}) slide,
-    Color ink,
-    Color secondary,
-  ) {
+  Widget _intro(BuildContext context, int index, Color ink, Color secondary) {
+    final slide = _slides[index];
+    final tint = [
+      SproutTint.mango,
+      SproutTint.mint,
+      SproutTint.peach,
+    ][index].of(context);
+    final symbol = [
+      KitchenSymbol.bowl,
+      KitchenSymbol.scan,
+      KitchenSymbol.chef,
+    ][index];
     return LayoutBuilder(
-      builder: (context, constraints) {
+      builder: (context, box) {
         final wide =
-            constraints.maxWidth >= 680 &&
+            box.maxWidth >= 660 &&
             MediaQuery.textScalerOf(context).scale(16) < 22;
-        final illustration = SproutFadeSlideIn(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Image.asset(
-              slide.image,
-              width: double.infinity,
-              height: (constraints.maxHeight * (wide ? .86 : .57)).clamp(
-                150.0,
-                340.0,
-              ),
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -.15),
-              excludeFromSemantics: true,
-            ),
-          ),
-        );
-        final copy = SproutFadeSlideIn(
-          index: 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        final height = (box.maxHeight * (wide ? .89 : .60)).clamp(178.0, 500.0);
+        final scene = SizedBox(
+          height: height,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  slide.title,
-                  style: SproutTypography.h1(color: ink)
-                      .copyWith(fontSize: wide ? 42 : 36, height: 1.06),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 22),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tint,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(30),
+                      bottom: Radius.elliptical(200, 52),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .09),
+                        blurRadius: 18,
+                        offset: const Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(30),
+                      bottom: Radius.elliptical(200, 52),
+                    ),
+                    child: AnimatedBuilder(
+                      animation: _pages,
+                      child: Image.asset(
+                        slide.image,
+                        excludeFromSemantics: true,
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, .24),
+                      ),
+                      builder: (context, child) {
+                        final offset =
+                            MediaQuery.disableAnimationsOf(context) ||
+                                !_pages.hasClients ||
+                                !_pages.position.hasContentDimensions
+                            ? 0.0
+                            : ((_pages.page ?? index.toDouble()) - index).clamp(
+                                -1.0,
+                                1.0,
+                              );
+                        return Transform.translate(
+                          offset: Offset(offset * 14, 0),
+                          child: Transform.scale(
+                            scale: 1 + offset.abs() * .12,
+                            child: child,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                slide.description,
-                style: SproutTypography.body(color: secondary)
-                    .copyWith(fontSize: 16, height: 1.45),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Transform.rotate(
+                  angle: -.11,
+                  child: Container(
+                    width: 62,
+                    height: 62,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: tint,
+                      border: Border.all(
+                        width: 4,
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                      ),
+                    ),
+                    child: KitchenIcon(symbol, color: ink, size: 30),
+                  ),
+                ),
               ),
             ],
           ),
         );
+        final copy = SproutFadeSlideIn(
+          index: 1,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Column(
+              crossAxisAlignment: wide
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    slide.title,
+                    textAlign: wide ? TextAlign.start : TextAlign.center,
+                    style: SproutTypography.display(color: ink).copyWith(
+                      fontSize: wide
+                          ? 40
+                          : box.maxWidth < 360
+                          ? 29
+                          : 34,
+                      height: 1.08,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  slide.description,
+                  textAlign: wide ? TextAlign.start : TextAlign.center,
+                  style: SproutTypography.body(color: secondary),
+                ),
+              ],
+            ),
+          ),
+        );
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 10, 22, 16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: wide
               ? Row(
                   children: [
-                    Expanded(child: illustration),
-                    const SizedBox(width: 30),
+                    Expanded(child: scene),
+                    const SizedBox(width: 26),
                     Expanded(child: copy),
                   ],
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [illustration, const SizedBox(height: 22), copy],
-                ),
+              : Column(children: [scene, const SizedBox(height: 16), copy]),
         );
       },
     );
@@ -292,7 +371,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Choose what suits you. You can make changes in Profile.',
+                'Choose what fits. You can edit these in Profile anytime.',
                 style: SproutTypography.body(color: secondary),
               ),
               _group('Dietary pattern', [
@@ -354,79 +433,77 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }),
   );
 
-  Widget _dock(BuildContext context, Color canvas, Color ink, Color accent) {
-    final hasBack = _step > 0;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: canvas,
-        border: Border(top: BorderSide(color: ink.withValues(alpha: .13))),
-      ),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(22, 12, 22, 10),
-        child: Column(
-          children: [
-            Semantics(
+  Widget _dock(BuildContext context, Color ink, Color accent) {
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(22, 10, 22, 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          if (_step > 0)
+            IconButton.outlined(
+              key: const Key('onboarding_back_button'),
+              tooltip: 'Back',
+              onPressed: _finishing ? null : () => _goTo(_step - 1),
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+          Expanded(
+            child: Semantics(
               label: 'Step ${_step + 1} of ${_lastPage + 1}',
-              child: ExcludeSemantics(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    for (var index = 0; index <= _lastPage; index++)
+                    for (var i = 0; i <= _lastPage; i++)
                       AnimatedContainer(
                         duration: SproutMotion.scaled(
                           context,
-                          SproutMotion.fast,
+                          SproutMotion.medium,
                         ),
+                        curve: Curves.easeOutCubic,
                         margin: const EdgeInsets.symmetric(horizontal: 3),
-                        height: 5,
-                        width: _step == index ? 24 : 7,
+                        height: 7,
+                        width: i == _step ? 26 : 7,
                         decoration: BoxDecoration(
-                          color: _step == index
+                          color: i <= _step
                               ? accent
-                              : ink.withValues(alpha: .24),
-                          borderRadius: BorderRadius.circular(7),
+                              : ink.withValues(alpha: .2),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                if (hasBack) ...[
-                  IconButton.outlined(
-                    key: const Key('onboarding_back_button'),
-                    tooltip: 'Back',
-                    onPressed: _finishing ? null : () => _goTo(_step - 1),
-                    icon: const Icon(Icons.arrow_back_rounded),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: FilledButton(
-                    key: const Key('onboarding_next_button'),
-                    onPressed: _finishing
-                        ? null
-                        : _step == _lastPage
-                        ? () => _finish(saveChoices: true)
-                        : () => _goTo(_step + 1),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    child: Text(
-                      _step == _lastPage ? 'Open Sprout' : 'Continue',
-                    ),
-                  ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 3,
+            fit: FlexFit.loose,
+            child: FilledButton.icon(
+              key: const Key('onboarding_next_button'),
+              onPressed: _finishing
+                  ? null
+                  : _step == _lastPage
+                  ? () => _finish(saveChoices: true)
+                  : () => _goTo(_step + 1),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(140, 54),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 12,
                 ),
-              ],
+                shape: const StadiumBorder(),
+              ),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+              label: Text(
+                ['Get started', 'Next', 'Personalize', 'Open Sprout'][_step],
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

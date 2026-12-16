@@ -1,4 +1,17 @@
 class FoodImageHelper {
+  /// Keep cache variants bounded and leave other providers and signed links intact.
+  static String deliveryUrl(String original, {required int width, required bool detail}) {
+    final uri = Uri.tryParse(original);
+    if (uri == null ||
+        uri.host != 'ik.imagekit.io' ||
+        !uri.path.startsWith('/9dzblrwme/recipe_images/') ||
+        uri.hasQuery) {
+      return original;
+    }
+    final pixels = detail ? 900 : (width <= 280 ? 280 : 360);
+    return '$original?tr=w-$pixels';
+  }
+
   static const String defaultFallback =
       'https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=800&q=80';
 

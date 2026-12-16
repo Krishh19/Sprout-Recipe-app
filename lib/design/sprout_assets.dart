@@ -10,7 +10,6 @@ class SproutAssets {
   static const String brandLogo = 'assets/brand/logo.webp';
   static const String brandMark = 'assets/brand/mark.webp';
   static const String brandWordmark = 'assets/brand/wordmark.webp';
-  static const String imageNotFound = 'assets/imagenotfound.webp';
 
   // Mascot Sprout
   static const String mascotIdle = 'assets/mascot/sprout_idle.webp';
@@ -44,10 +43,6 @@ class SproutAssets {
   static const String cookingSteam = 'assets/cooking/steam.webp';
   static const String cookingTimer = 'assets/cooking/timer.webp';
   static const String cookingComplete = 'assets/cooking/complete.webp';
-
-  // Banners
-  static const String bannerCollage = 'assets/banner.webp';
-  static const String bannerKitchen = 'assets/banner2.webp';
 
   // Scanner & Styling Redesign Assets
   static const String scanMascotPeeking = 'assets/styling/scan1.webp';

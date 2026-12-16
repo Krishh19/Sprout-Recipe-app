@@ -1,4 +1,3 @@
-import 'widgets/seed_refresh.dart';
 import '../../design/components/sprout_recipe_card.dart';
 
 import 'package:flutter/material.dart';
@@ -43,6 +42,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _quick = false;
   int _limit = 4;
+  int _quickLimit = 3;
 
   void _pantry() => Navigator.of(context).push(
     MaterialPageRoute(
@@ -66,28 +66,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ?.where((item) => item.freshness != PantryFreshness.fresh)
             .toList() ??
         [];
-    final quick = hasItems ? null : ref.watch(quickRecipesProvider);
-    final results = hasItems
-        ? scan.matchedRecipes
-              .where((r) => !_quick || r.totalTimeMins <= 30)
-              .toList()
-        : quick?.value ?? <Recipe>[];
-    final busy = hasItems ? scan.isMatching : quick!.isLoading;
+    final quick = ref.watch(quickRecipesProvider);
+    final trending = ref.watch(trendingRecipesProvider);
+    final day = ref.watch(kitchenDayProvider);
+    final candidates = [...(trending.value ?? const <Recipe>[])];
+    final offset = candidates.isEmpty
+        ? 0
+        : DateTime.utc(
+                day.year,
+                day.month,
+                day.day,
+              ).difference(DateTime.utc(2025)).inDays.abs() %
+              candidates.length;
+    final picks = [
+      ...candidates.skip(offset),
+      ...candidates.take(offset),
+    ].take(4).toList();
+    final fast = (quick.value ?? const <Recipe>[])
+        .where((r) => r.totalTimeMins > 0 && r.totalTimeMins <= 30)
+        .toList();
+    final results = scan.matchedRecipes
+        .where((r) => !_quick || r.totalTimeMins <= 30)
+        .toList();
+    final busy = scan.isMatching;
     final staples = ref.watch(pantryStaplesProvider).value;
     final duration = SproutMotion.scaled(context, SproutMotion.medium);
     return SproutScaffold(
       backgroundColor: Colors.transparent,
-      body: SeedRefresh(
-        onRefresh: () async {
-          ref.invalidate(pantryItemsProvider);
-          if (hasItems) {
-            await ref.read(scannerProvider.notifier).findMatches();
-          } else {
-            ref.invalidate(quickRecipesProvider);
-            await ref.read(quickRecipesProvider.future);
-          }
-        },
-        child: SingleChildScrollView(
+      body: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.only(
@@ -196,22 +202,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                hasItems ? 'Pantry matches' : 'Quick meals',
-                                style: SproutTypography.h2(
-                                  color: palette.textPrimary,
+                        if (hasItems) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Pantry matches',
+                                  style: SproutTypography.h2(
+                                    color: palette.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (!hasItems)
-                              TextButton(
-                                onPressed: widget.onExploreTriggered,
-                                child: const Text('Explore all'),
-                              )
-                            else
                               TextButton(
                                 onPressed: () =>
                                     PantryStaplesSheet.show(context),
@@ -221,9 +222,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       : 'Staples off',
                                 ),
                               ),
-                          ],
-                        ),
-                        if (hasItems)
+                            ],
+                          ),
                           Wrap(
                             spacing: 8,
                             children: [
@@ -242,88 +242,145 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ),
                             ],
                           ),
-                        const SizedBox(height: 8),
-                        AnimatedSwitcher(
-                          duration: duration,
-                          layoutBuilder: (child, previous) => Stack(
-                            alignment: Alignment.topCenter,
-                            children: [
-                              for (final outgoing in previous)
-                                HeroMode(
-                                  enabled: false,
-                                  child: IgnorePointer(child: outgoing),
-                                ),
-                              ?child,
-                            ],
+                          const SizedBox(height: 8),
+                          AnimatedSwitcher(
+                            duration: duration,
+                            layoutBuilder: (child, previous) => Stack(
+                              alignment: Alignment.topCenter,
+                              children: [
+                                for (final outgoing in previous)
+                                  HeroMode(
+                                    enabled: false,
+                                    child: IgnorePointer(child: outgoing),
+                                  ),
+                                ?child,
+                              ],
+                            ),
+                            child: busy
+                                ? const SproutRecipeRowSkeleton()
+                                : results.isEmpty
+                                ? SproutPageTitle(
+                                    title: 'No matches yet',
+                                    tint: SproutTint.sky,
+                                    asset: SproutAssets.mascotThinking,
+                                    subtitle: 'Try another ingredient or change your filters.',
+                                  )
+                                : Column(
+                                    key: ValueKey(hasItems),
+                                    children: [
+                                      for (final recipe in results.take(_limit))
+                                        _row(
+                                          recipe.copyWith(
+                                            isSaved: saved.contains(recipe.id),
+                                          ),
+                                        ),
+                                      if (results.length > _limit)
+                                        _more(
+                                          'More matches',
+                                          () => setState(() => _limit += 6),
+                                        ),
+                                    ],
+                                  ),
                           ),
-                          child: busy
-                              ? const SproutRecipeRowSkeleton()
-                              : results.isEmpty
-                              ? SproutPageTitle(
-                                  title: hasItems
-                                      ? 'No matches yet'
-                                      : 'No quick meals yet',
-                                  tint: SproutTint.sky,
-                                  asset: SproutAssets.mascotThinking,
-                                  subtitle: hasItems
-                                      ? 'Try another ingredient or change your filters.'
-                                      : 'Browse all recipes in Explore.',
-                                )
-                              : !hasItems
-                              ? SingleChildScrollView(
-                                  key: const ValueKey('quick'),
-                                  scrollDirection: Axis.horizontal,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 14),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        for (final meal in results.take(_limit))
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: 12,
-                                            ),
-                                            child: _quickCard(
-                                              meal.copyWith(
-                                                isSaved: saved.contains(
-                                                  meal.id,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        if (results.length > _limit)
-                                          TextButton(
-                                            onPressed: () =>
-                                                setState(() => _limit += 6),
-                                            child: const Text(
-                                              'Show more recipes',
-                                            ),
-                                          ),
-                                      ],
+                          const SizedBox(height: 18),
+                        ],
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Today’s picks',
+                                style: SproutTypography.h2(),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: widget.onExploreTriggered,
+                              child: const Text('Explore all'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (trending.isLoading && picks.isEmpty)
+                          const SproutRecipeRowSkeleton()
+                        else if (picks.isEmpty)
+                          Text(
+                            'No picks match your preferences today.',
+                            style: SproutTypography.small(),
+                          )
+                        else
+                          SingleChildScrollView(
+                            key: ValueKey(day),
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final meal in picks)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      right: 14,
+                                      bottom: 12,
+                                    ),
+                                    child: _quickCard(
+                                      meal.copyWith(
+                                        isSaved: saved.contains(meal.id),
+                                      ),
                                     ),
                                   ),
-                                )
-                              : Column(
-                                  key: ValueKey(hasItems),
-                                  children: [
-                                    for (final recipe in results.take(_limit))
-                                      _row(
-                                        recipe.copyWith(
-                                          isSaved: saved.contains(recipe.id),
-                                        ),
-                                      ),
-                                    if (results.length > _limit)
-                                      TextButton(
-                                        onPressed: () =>
-                                            setState(() => _limit += 6),
-                                        child: const Text('Show more recipes'),
-                                      ),
-                                  ],
-                                ),
-                        ),
+                              ],
+                            ),
+                          ),
                         const SizedBox(height: 12),
                         const SproutWeeklyPlannerCard(),
+                        const SizedBox(height: 24),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Quick meals',
+                                style: SproutTypography.h2(),
+                              ),
+                            ),
+                            Icon(
+                              Icons.timer_outlined,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '≤ 30 min',
+                              style: SproutTypography.smallBold(),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (quick.isLoading && fast.isEmpty)
+                          const SproutRecipeRowSkeleton()
+                        else if (fast.isEmpty)
+                          Text(
+                            'No quick meals match your preferences.',
+                            style: SproutTypography.small(),
+                          )
+                        else ...[
+                          for (final r in fast.take(_quickLimit))
+                            HeroMode(
+                              enabled: !results
+                                  .take(hasItems ? _limit : 0)
+                                  .any((m) => m.id == r.id),
+                              child: _row(
+                                r.copyWith(isSaved: saved.contains(r.id)),
+                              ),
+                            ),
+                          if (fast.length > _quickLimit)
+                            _more(
+                              'More quick meals',
+                              () => setState(() => _quickLimit += 4),
+                            )
+                          else if (_quickLimit > 3)
+                            _more(
+                              'Show fewer',
+                              () => setState(() => _quickLimit = 3),
+                              less: true,
+                            ),
+                        ],
                       ],
                     ),
                   ),
@@ -332,20 +389,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 
+  Widget _more(String label, VoidCallback action, {bool less = false}) =>
+      Center(
+        child: FilledButton.tonalIcon(
+          onPressed: action,
+          icon: Icon(
+            less ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+          ),
+          label: Text(label),
+          style: FilledButton.styleFrom(
+            backgroundColor: SproutTint.mint.of(context),
+            foregroundColor: context.sproutColors.textPrimary,
+          ),
+        ),
+      );
+
   Widget _quickCard(Recipe recipe) => SproutRecipeCard(
+    heroTagPrefix: 'daily_pick',
     width: 218,
     imageHeight: 148,
-    onTap: () => _open(recipe),
+    onTap: () => _open(recipe, heroTag: 'daily_pick_${recipe.id}'),
     onFavoriteToggle: () => _save(recipe),
     recipe: recipe,
   );
-  void _open(Recipe recipe) => Navigator.of(
-    context,
-  ).push(MaterialPageRoute(builder: (_) => RecipeDetailScreen(recipe: recipe)));
+  void _open(Recipe recipe, {String? heroTag}) => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => RecipeDetailScreen(recipe: recipe, heroTag: heroTag),
+    ),
+  );
   void _save(Recipe recipe) =>
       ref.read(savedRecipesProvider.notifier).toggleFavorite(recipe);
   Widget _row(Recipe recipe) => SproutRecipeRow(

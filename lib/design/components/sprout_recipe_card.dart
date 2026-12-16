@@ -1,3 +1,4 @@
+import 'kitchen_icon.dart';
 import 'living_sprout.dart';
 
 import 'package:flutter/material.dart';
@@ -253,8 +254,9 @@ class _SproutRecipeCardState extends State<SproutRecipeCard>
                                       ),
                                     ],
                                   ),
-                                  child: const Icon(
-                                    Icons.bookmark_rounded,
+                                  child: const KitchenIcon(
+                                    KitchenSymbol.cookbook,
+                                    filled: true,
                                     color: SproutColors.tomato,
                                     size: 42,
                                   ),
@@ -296,10 +298,9 @@ class _SproutRecipeCardState extends State<SproutRecipeCard>
                                     ),
                                   ],
                                 ),
-                                child: Icon(
-                                  widget.recipe.isSaved
-                                      ? Icons.bookmark_rounded
-                                      : Icons.bookmark_border_rounded,
+                                child: KitchenIcon(
+                                  KitchenSymbol.cookbook,
+                                  filled: widget.recipe.isSaved,
                                   size: 18,
                                   color: widget.recipe.isSaved
                                       ? SproutColors.tomato

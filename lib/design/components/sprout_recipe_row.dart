@@ -1,3 +1,5 @@
+import 'kitchen_icon.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../models/recipe.dart';
@@ -144,10 +146,9 @@ class SproutRecipeRow extends StatelessWidget {
                       ),
                       transitionBuilder: (child, animation) =>
                           ScaleTransition(scale: animation, child: child),
-                      child: Icon(
-                        recipe.isSaved
-                            ? Icons.bookmark_rounded
-                            : Icons.bookmark_border_rounded,
+                      child: KitchenIcon(
+                        KitchenSymbol.cookbook,
+                        filled: recipe.isSaved,
                         key: ValueKey(recipe.isSaved),
                         color: recipe.isSaved
                             ? SproutColors.tomato

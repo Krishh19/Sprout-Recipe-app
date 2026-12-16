@@ -227,7 +227,7 @@ class _KitchenHeaderState extends ConsumerState<KitchenHeader>
                                                   item(
                                                     'tour',
                                                     'Take a tour',
-                                                    Icons.explore_outlined,
+                                                    Icons.route_rounded,
                                                     const Color(0xffbce6cf),
                                                   ),
                                                 ],

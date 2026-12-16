@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../../../design/colors.dart';
 import '../../../design/components/sprout_bouncy_tap.dart';
 import '../../../design/components/sprout_button.dart';
@@ -41,7 +42,8 @@ class ScannedIngredientsSheet extends StatefulWidget {
   }
 
   @override
-  State<ScannedIngredientsSheet> createState() => _ScannedIngredientsSheetState();
+  State<ScannedIngredientsSheet> createState() =>
+      _ScannedIngredientsSheetState();
 }
 
 class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
@@ -147,10 +149,10 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                     height: 52,
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: SproutColors.sproutGreen.withValues(alpha: 0.12),
+                      color: SproutColors.accent.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: SproutColors.sproutGreen.withValues(alpha: 0.3),
+                        color: SproutColors.accent.withValues(alpha: 0.3),
                         width: 1.5,
                       ),
                     ),
@@ -201,7 +203,10 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: SproutColors.canvas,
                     borderRadius: BorderRadius.circular(14),
@@ -228,7 +233,7 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                             Text(
                               'Photo Analyzed',
                               style: SproutTypography.caption(
-                                color: SproutColors.sproutGreen,
+                                color: SproutColors.accent,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -241,9 +246,9 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                           ],
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         Icons.check_circle_rounded,
-                        color: SproutColors.sproutGreen,
+                        color: SproutColors.accent,
                         size: 20,
                       ),
                     ],
@@ -266,7 +271,9 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                         child: Center(
                           child: Text(
                             'No ingredients selected. Tap Add Item below.',
-                            style: SproutTypography.body(color: SproutColors.muted),
+                            style: SproutTypography.body(
+                              color: SproutColors.muted,
+                            ),
                           ),
                         ),
                       )
@@ -290,13 +297,17 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                               ),
                               decoration: BoxDecoration(
                                 color: isSelected
-                                    ? SproutColors.sproutGreen.withValues(alpha: 0.12)
+                                    ? SproutColors.accent.withValues(
+                                        alpha: 0.12,
+                                      )
                                     : SproutColors.canvas,
                                 borderRadius: SproutRadii.borderPill,
                                 border: Border.all(
                                   color: isSelected
-                                      ? SproutColors.sproutGreen
-                                      : SproutColors.sage.withValues(alpha: 0.35),
+                                      ? SproutColors.accent
+                                      : SproutColors.sage.withValues(
+                                          alpha: 0.35,
+                                        ),
                                   width: isSelected ? 1.5 : 1.0,
                                 ),
                               ),
@@ -309,7 +320,7 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                                         : Icons.radio_button_unchecked_rounded,
                                     size: 17,
                                     color: isSelected
-                                        ? SproutColors.sproutGreen
+                                        ? SproutColors.accent
                                         : SproutColors.muted,
                                   ),
                                   const SizedBox(width: 7),
@@ -331,7 +342,7 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                                       Icons.close_rounded,
                                       size: 16,
                                       color: isSelected
-                                          ? SproutColors.sproutGreen
+                                          ? SproutColors.accent
                                           : SproutColors.muted,
                                     ),
                                   ),
@@ -354,15 +365,22 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                               autofocus: true,
                               decoration: InputDecoration(
                                 hintText: 'Enter ingredient name...',
-                                hintStyle: SproutTypography.small(color: SproutColors.muted),
+                                hintStyle: SproutTypography.small(
+                                  color: SproutColors.muted,
+                                ),
                                 isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
                                 filled: true,
                                 fillColor: SproutColors.canvas,
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(12),
                                   borderSide: BorderSide(
-                                    color: SproutColors.sage.withValues(alpha: 0.3),
+                                    color: SproutColors.sage.withValues(
+                                      alpha: 0.3,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -371,11 +389,17 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            icon: const Icon(Icons.check_circle_rounded, color: SproutColors.sproutGreen),
+                            icon: Icon(
+                              Icons.check_circle_rounded,
+                              color: SproutColors.accent,
+                            ),
                             onPressed: _addCustomItem,
                           ),
                           IconButton(
-                            icon: Icon(Icons.cancel_rounded, color: SproutColors.muted),
+                            icon: Icon(
+                              Icons.cancel_rounded,
+                              color: SproutColors.muted,
+                            ),
                             onPressed: () {
                               setState(() {
                                 _isAddingCustom = false;
@@ -390,7 +414,7 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('Add missing item'),
                         style: TextButton.styleFrom(
-                          foregroundColor: SproutColors.sproutGreen,
+                          foregroundColor: SproutColors.accent,
                           textStyle: SproutTypography.smallBold(),
                         ),
                         onPressed: () => setState(() => _isAddingCustom = true),
@@ -421,7 +445,11 @@ class _ScannedIngredientsSheetState extends State<ScannedIngredientsSheet> {
                           if (!context.mounted) return;
                           setState(() => _isSaving = false);
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Could not save ingredients. Try again.')),
+                            const SnackBar(
+                              content: Text(
+                                'Could not save ingredients. Try again.',
+                              ),
+                            ),
                           );
                         }
                       },

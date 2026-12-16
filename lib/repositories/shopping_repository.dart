@@ -23,7 +23,7 @@ class ShoppingRepository {
     }
 
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         final res = await SupabaseService.client
             .from('shopping_list')
@@ -143,7 +143,7 @@ class ShoppingRepository {
     }
 
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null && changedIds.isNotEmpty) {
         final rows = [
           for (final item in items)
@@ -193,7 +193,7 @@ class ShoppingRepository {
       await prefs.setStringList(_key, jsonList);
 
       try {
-        final user = SupabaseService.client.auth.currentUser;
+        final user = SupabaseService.optionalClient?.auth.currentUser;
         if (user != null) {
           await SupabaseService.client
               .from('shopping_list')
@@ -216,7 +216,7 @@ class ShoppingRepository {
     await prefs.setStringList(_key, jsonList);
 
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         await SupabaseService.client
             .from('shopping_list')
@@ -239,7 +239,7 @@ class ShoppingRepository {
     await prefs.setStringList(_key, jsonList);
 
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         await SupabaseService.client
             .from('shopping_list')

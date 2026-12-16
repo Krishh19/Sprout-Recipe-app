@@ -28,6 +28,7 @@ class GroqService {
     final key = AppConfig.groqApiKey.trim();
 
     if (key.isEmpty) {
+      if (SupabaseService.optionalClient == null) return null;
       try {
         final res = await SupabaseService.client.functions.invoke(
           'sprout-ai',

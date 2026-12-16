@@ -1,3 +1,5 @@
+import 'kitchen_icon.dart';
+
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -34,10 +36,10 @@ class _GlassState extends State<SproutGlassNav>
     value: 1,
   );
   static const tabs = [
-    (0, 'Home', Icons.home_outlined, Icons.home_rounded),
-    (1, 'Explore', Icons.explore_outlined, Icons.explore_rounded),
-    (3, 'Saved', Icons.bookmark_border_rounded, Icons.bookmark_rounded),
-    (4, 'Profile', Icons.person_outline_rounded, Icons.person_rounded),
+    (0, 'Home', KitchenSymbol.home),
+    (1, 'Explore', KitchenSymbol.bowl),
+    (3, 'Saved', KitchenSymbol.cookbook),
+    (4, 'Profile', KitchenSymbol.chef),
   ];
   bool get collapsed => widget.isCollapsed?.value ?? false;
   double lastFade = 1, startFade = 1;
@@ -108,7 +110,7 @@ class _GlassState extends State<SproutGlassNav>
     final palette = context.sproutColors;
     final active = tabs.indexWhere((t) => t.$1 == widget.currentIndex);
     final selected = active < 0
-        ? (2, 'Scan', Icons.qr_code_scanner, Icons.qr_code_scanner_rounded)
+        ? (2, 'Scan', KitchenSymbol.scan)
         : tabs[active];
     final duration = SproutMotion.scaled(context, SproutMotion.medium);
     Widget tab(int i) {
@@ -129,8 +131,9 @@ class _GlassState extends State<SproutGlassNav>
               scale: on ? 1.1 : 1,
               duration: duration,
               curve: SproutMotion.bounce,
-              child: Icon(
-                on ? t.$4 : t.$3,
+              child: KitchenIcon(
+                t.$3,
+                filled: on,
                 color: on
                     ? palette.accent
                     : palette.textPrimary.withValues(alpha: .65),
@@ -241,8 +244,9 @@ class _GlassState extends State<SproutGlassNav>
                                       onTap: () {
                                         widget.isCollapsed?.value = false;
                                       },
-                                      child: Icon(
-                                        selected.$4,
+                                      child: KitchenIcon(
+                                        selected.$3,
+                                        filled: true,
                                         color: palette.accent,
                                         size: 27,
                                       ),
@@ -273,8 +277,9 @@ class _GlassState extends State<SproutGlassNav>
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: widget.onScanTap,
-                          child: const Icon(
-                            Icons.qr_code_scanner_rounded,
+                          child: const KitchenIcon(
+                            KitchenSymbol.scan,
+                            filled: true,
                             size: 28,
                             color: SproutColors.forestGreen,
                           ),

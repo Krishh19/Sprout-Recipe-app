@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../../design/colors.dart';
-import '../../../design/components/sprout_bouncy_tap.dart';
+
 import '../../../design/radii.dart';
 import '../../../design/sprout_assets.dart';
 import '../../../design/typography.dart';
@@ -9,11 +10,7 @@ class ScannerTopBar extends StatelessWidget {
   final bool isAnalyzing;
   final VoidCallback? onCancel;
 
-  const ScannerTopBar({
-    super.key,
-    required this.isAnalyzing,
-    this.onCancel,
-  });
+  const ScannerTopBar({super.key, required this.isAnalyzing, this.onCancel});
 
   void _showHowItWorks(BuildContext context) {
     showModalBottomSheet(
@@ -58,7 +55,7 @@ class ScannerTopBar extends StatelessWidget {
                         style: SproutTypography.h3(),
                       ),
                       Text(
-                        'From countertop to delicious table',
+                        'From a photo to a recipe',
                         style: SproutTypography.caption(
                           color: SproutColors.secondaryInk,
                         ),
@@ -77,14 +74,15 @@ class ScannerTopBar extends StatelessWidget {
             const SizedBox(height: 14),
             _buildStepRow(
               number: '2',
-              title: 'Instant smart detection',
-              desc: 'Sprout AI identifies ingredients directly from your photo.',
+              title: 'Check the results',
+              desc: 'Gemini reviews the photo. Correct any missed or misidentified items.',
             ),
             const SizedBox(height: 14),
             _buildStepRow(
               number: '3',
-              title: 'Cook delicious meals',
-              desc: 'Get curated recipes prioritizing what you already have.',
+              title: 'Find recipes',
+              desc:
+                  'Add the ingredients to your pantry to see matching dishes.',
             ),
             const SizedBox(height: 24),
             SizedBox(
@@ -144,9 +142,7 @@ class ScannerTopBar extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 desc,
-                style: SproutTypography.small(
-                  color: SproutColors.secondaryInk,
-                ),
+                style: SproutTypography.small(color: SproutColors.secondaryInk),
               ),
             ],
           ),
@@ -157,125 +153,32 @@ class ScannerTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark || SproutColors.isDarkMode;
     return SafeArea(
       bottom: false,
-      left: true,
-      right: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+        padding: const EdgeInsets.fromLTRB(20, 6, 12, 0),
         child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Sprout Wordmark in Fraunces Serif (Reference 3)
-          Flexible(
-            child: Text(
-              'sprout',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Fraunces',
-                color: isDark ? SproutColors.nightPrimaryInk : SproutColors.forestGreen,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.5,
-                fontSize: 24,
+          children: [
+            Expanded(child: Text('sprout', style: SproutTypography.h3())),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: SproutColors.primaryInk,
+              ),
+              onPressed: isAnalyzing
+                  ? onCancel
+                  : () => _showHowItWorks(context),
+              icon: Icon(
+                isAnalyzing ? Icons.close_rounded : Icons.help_outline_rounded,
+                size: 18,
+              ),
+              label: Text(
+                isAnalyzing ? 'Cancel' : 'How it works?',
+                style: SproutTypography.smallBold(),
               ),
             ),
-          ),
-
-          // Dynamic Right Button: "How it works?" or "✕ Cancel"
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: isAnalyzing
-                ? SproutBouncyTap(
-                    key: const ValueKey('cancel_btn'),
-                    onTap: onCancel,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SproutColors.surface,
-                        borderRadius: SproutRadii.borderPill,
-                        border: Border.all(
-                          color: SproutColors.sage.withValues(alpha: 0.4),
-                          width: 1.1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: SproutColors.primaryInk.withValues(alpha: 0.04),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: SproutColors.primaryInk,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Cancel',
-                            style: SproutTypography.smallBold(
-                              color: SproutColors.primaryInk,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : SproutBouncyTap(
-                    key: const ValueKey('how_it_works_btn'),
-                    onTap: () => _showHowItWorks(context),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark ? SproutColors.nightElevatedSurface : SproutColors.softIvory,
-                        borderRadius: SproutRadii.borderPill,
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF284031)
-                              : SproutColors.subtleBorder,
-                          width: 1.0,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.help_outline_rounded,
-                            size: 15,
-                            color: isDark ? SproutColors.nightSecondaryInk : SproutColors.textSecondary,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'How it works?',
-                            style: SproutTypography.smallBold(
-                              color: isDark ? SproutColors.nightPrimaryInk : SproutColors.textPrimary,
-                            ).copyWith(fontSize: 12.5),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
 }

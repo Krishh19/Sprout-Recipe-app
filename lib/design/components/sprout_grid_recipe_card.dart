@@ -1,3 +1,5 @@
+import 'kitchen_icon.dart';
+
 import 'dart:ui';
 
 import 'package:animations/animations.dart';
@@ -165,10 +167,9 @@ class _SproutGridRecipeCardState extends State<SproutGridRecipeCard>
                                     ],
                                   ),
                                   child: Center(
-                                    child: Icon(
-                                      widget.recipe.isSaved
-                                          ? Icons.bookmark_rounded
-                                          : Icons.bookmark_border_rounded,
+                                    child: KitchenIcon(
+                                      KitchenSymbol.cookbook,
+                                      filled: widget.recipe.isSaved,
                                       size: 17,
                                       color: widget.recipe.isSaved
                                           ? SproutColors.accent

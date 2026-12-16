@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart';
 
 import '../core/ingredient_matcher.dart';
@@ -5,6 +8,52 @@ import '../../core/supabase_client.dart';
 import '../../models/recipe.dart';
 
 class RecipeRepository {
+  RecipeRepository();
+  RecipeRepository.bundled() : _catalog = _loadCatalog();
+  Future<List<Recipe>>? _catalog;
+  static Future<List<Recipe>> _loadCatalog() async {
+    try {
+      final data = await rootBundle.load('assets/catalog.json');
+      return await compute(
+        _decodeCatalog,
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+    } catch (e) {
+      debugPrint('Catalog unavailable: $e');
+      return fallbackRecipes;
+    }
+  }
+
+  static List<Recipe> _decodeCatalog(Uint8List bytes) {
+    final rows = jsonDecode(utf8.decode(bytes)) as List;
+    return rows.map((r) => Recipe.fromJson(r as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<Recipe>> _daily(
+    int limit,
+    String? diet, {
+    int? min,
+    int? max,
+  }) async {
+    final pool = filterByLocale(await _catalog!)
+        .where(
+          (r) =>
+              (diet == null || diet.isEmpty || r.diet == diet) &&
+              (min == null || r.totalTimeMins >= min) &&
+              (max == null || r.totalTimeMins <= max),
+        )
+        .toList();
+    if (pool.isEmpty || limit <= 0) return [];
+    final now = DateTime.now();
+    final day =
+        DateTime.utc(now.year, now.month, now.day).millisecondsSinceEpoch ~/
+        Duration.millisecondsPerDay;
+    return List.generate(
+      limit.clamp(0, pool.length),
+      (i) => pool[(day * limit + i) % pool.length],
+    );
+  }
+
   static final RegExp _devanagariRegex = RegExp(r'[\u0900-\u097F]');
 
   /// Filters recipes to prevent mixing Hindi script cards into English experience
@@ -291,6 +340,7 @@ class RecipeRepository {
     int limit = 12,
     String? diet,
   }) async {
+    if (_catalog != null) return _daily(limit, diet);
     try {
       var q = SupabaseService.client
           .from('recipes')
@@ -330,6 +380,9 @@ class RecipeRepository {
     int limit = 12,
     String? diet,
   }) async {
+    if (_catalog != null) {
+      return _daily(limit, diet, min: minMinutes, max: maxMinutes);
+    }
     try {
       var q = SupabaseService.client
           .from('recipes')
@@ -429,53 +482,54 @@ class RecipeRepository {
       effectiveCuisines.add(cuisine.trim());
     }
 
-    try {
-      var queryBuilder = SupabaseService.client
-          .from('recipes')
-          .select(_listColumns);
+    if (_catalog == null) {
+      try {
+        var queryBuilder = SupabaseService.client
+            .from('recipes')
+            .select(_listColumns);
 
-      if (cleanQuery.isNotEmpty) {
-        queryBuilder = queryBuilder.ilike('title', '%$cleanQuery%');
-      }
-
-      if (effectiveMaxTime != null) {
-        queryBuilder = queryBuilder.lte('total_time_mins', effectiveMaxTime);
-      }
-
-      if (effectiveCuisines.isNotEmpty) {
-        if (effectiveCuisines.length == 1) {
-          queryBuilder = queryBuilder.ilike(
-            'cuisine',
-            '%${effectiveCuisines.first}%',
-          );
-        } else {
-          final orFilter = effectiveCuisines
-              .map((c) => 'cuisine.ilike.%$c%')
-              .join(',');
-          queryBuilder = queryBuilder.or(orFilter);
+        if (cleanQuery.isNotEmpty) {
+          queryBuilder = queryBuilder.ilike('title', '%$cleanQuery%');
         }
-      }
 
-      if (effectiveDiets != null && effectiveDiets.isNotEmpty) {
-        queryBuilder = queryBuilder.inFilter('diet', effectiveDiets);
-      }
+        if (effectiveMaxTime != null) {
+          queryBuilder = queryBuilder.lte('total_time_mins', effectiveMaxTime);
+        }
 
-      final start = page * pageSize;
-      final end = start + pageSize - 1;
-      final res = await queryBuilder
-          .order('title', ascending: true)
-          .order('id')
-          .range(start, end);
-      return parseRows(res);
-    } catch (e) {
-      debugPrint('searchRecipes Supabase error: $e');
+        if (effectiveCuisines.isNotEmpty) {
+          if (effectiveCuisines.length == 1) {
+            queryBuilder = queryBuilder.ilike(
+              'cuisine',
+              '%${effectiveCuisines.first}%',
+            );
+          } else {
+            final orFilter = effectiveCuisines
+                .map((c) => 'cuisine.ilike.%$c%')
+                .join(',');
+            queryBuilder = queryBuilder.or(orFilter);
+          }
+        }
+
+        if (effectiveDiets != null && effectiveDiets.isNotEmpty) {
+          queryBuilder = queryBuilder.inFilter('diet', effectiveDiets);
+        }
+
+        final start = page * pageSize;
+        final end = start + pageSize - 1;
+        final res = await queryBuilder
+            .order('title', ascending: true)
+            .order('id')
+            .range(start, end);
+        return parseRows(res);
+      } catch (e) {
+        debugPrint('searchRecipes Supabase error: $e');
+      }
     }
-
-    if (page > 0) return [];
+    if (page < 0 || pageSize <= 0) return [];
 
     // Local semantic & multi-field relevance scoring fallback
     final lowerQuery = cleanQuery.toLowerCase();
-    final filtered = fallbackRecipes.where((r) {
+    final filtered = (await _catalog ?? fallbackRecipes).where((r) {
       final matchesQuery =
           lowerQuery.isEmpty ||
           r.title.toLowerCase().contains(lowerQuery) ||
@@ -536,10 +590,16 @@ class RecipeRepository {
       });
     }
 
-    return filtered;
+    return filtered.skip(page * pageSize).take(pageSize).toList();
   }
 
   Future<Recipe?> fetchRecipeById(String id) async {
+    if (_catalog != null) {
+      for (final r in await _catalog!) {
+        if (r.id == id) return r;
+      }
+      return fallbackRecipes.where((r) => r.id == id).firstOrNull;
+    }
     try {
       final res = await SupabaseService.client
           .from('recipes')
@@ -577,7 +637,9 @@ class RecipeRepository {
 
     // Query by explicit ingredients first. Default staples should never fill
     // the result window before the user's own groceries are considered.
-    List<Recipe> rank(Iterable<Recipe> candidates) {
+    List<Recipe> rank(List<Recipe> candidates) {
+      final pantryMatches = <String, bool>{};
+      final inputMatches = <String, bool>{};
       final results = <Recipe>[];
       for (final recipe in candidates) {
         if (maxTime != null && recipe.totalTimeMins > maxTime) continue;
@@ -586,10 +648,17 @@ class RecipeRepository {
             .map((item) => item.trim().toLowerCase())
             .where((item) => item.isNotEmpty)
             .toSet();
-        bool has(String item, Set<String> names) => names.any(
-          (name) =>
-              IngredientMatcher.isMatch(userItem: name, recipeIngredient: item),
-        );
+        bool has(String item, Set<String> names) =>
+            (identical(names, owned) ? pantryMatches : inputMatches)
+                .putIfAbsent(
+                  item,
+                  () => names.any(
+                    (name) => IngredientMatcher.isMatch(
+                      userItem: name,
+                      recipeIngredient: item,
+                    ),
+                  ),
+                );
         if (!ingredients.any((item) => has(item, selected))) continue;
         final matched = ingredients.where((item) => has(item, owned)).toList();
         results.add(
@@ -611,6 +680,7 @@ class RecipeRepository {
       return results.take(limit).toList();
     }
 
+    if (_catalog != null) return compute(rank, await _catalog!);
     try {
       final rows = await SupabaseService.client.rpc(
         'match_recipes',

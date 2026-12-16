@@ -49,7 +49,7 @@ class SavedRepository {
 
     // Sync with Supabase if online; pending queues flush on next fetch if offline
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         if (isCurrentlySaved) {
           await SupabaseService.client
@@ -94,7 +94,7 @@ class SavedRepository {
 
     // Flush pending sync queue & merge with Supabase
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         if (deletedIds.isNotEmpty) {
           for (final id in deletedIds.toList()) {
@@ -173,7 +173,7 @@ class SavedRepository {
     await prefs.setStringList(_offlineHistoryKey, history);
 
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         await SupabaseService.client.from('cook_history').insert({
           'user_id': user.id,
@@ -200,7 +200,7 @@ class SavedRepository {
 
     // Merge with Supabase if online
     try {
-      final user = SupabaseService.client.auth.currentUser;
+      final user = SupabaseService.optionalClient?.auth.currentUser;
       if (user != null) {
         final res = await SupabaseService.client
             .from('cook_history')

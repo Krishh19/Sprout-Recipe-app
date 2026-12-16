@@ -184,6 +184,8 @@ void main() {
 
       // Verify Diet & Cooking Preferences header exists
       expect(find.text('Diet & Cooking Preferences'), findsOneWidget);
+      expect(find.text('Gemini AI'), findsNothing);
+      expect(find.byTooltip('Appearance'), findsNothing);
       // Verify Settings is accessible and can open Terms & Conditions
       final settingsFinder = find.text('Settings');
       expect(settingsFinder, findsOneWidget);
@@ -192,6 +194,9 @@ void main() {
       await tester.tap(settingsFinder);
       await tester.pumpAndSettle();
       expect(find.text('Terms & Conditions'), findsOneWidget);
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Gemini AI'), findsOneWidget);
+      expect(find.text('Reminders'), findsOneWidget);
     });
 
     testWidgets('EmptyStatesGalleryScreen renders presets and switches view modes', (tester) async {
@@ -277,15 +282,11 @@ void main() {
     setUp(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('wakelock_plus'), (message) async => null);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('flutter_tts'), (message) async => 1);
     });
 
     tearDown(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('wakelock_plus'), null);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('flutter_tts'), null);
     });
 
     testWidgets('Step At-a-Glance chips are rendered and bulky timer is removed', (tester) async {

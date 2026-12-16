@@ -1,3 +1,5 @@
+import 'services/kitchen_ai.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:variable_blur/variable_blur.dart';
 
 import 'core/supabase_client.dart';
+import 'repositories/recipe_repository.dart';
 import 'core/tutorial/tutorial_manager.dart';
 import 'core/tutorial/tutorial_storage.dart';
 import 'design/colors.dart';
@@ -50,10 +53,16 @@ class _SproutBootstrapState extends State<_SproutBootstrap> {
   late Future<SharedPreferences> _startup = _load();
 
   Future<SharedPreferences> _load() async {
-    final backend = SupabaseService.initialize();
+    unawaited(KitchenAi.clearLegacyAccess());
+    // Browsing and AI are independent of optional account sync.
+    if (const bool.fromEnvironment('SPROUT_CLOUD_SYNC')) {
+      unawaited(
+        SupabaseService.initialize().then(
+          (_) => SupabaseService.signInAnonymouslyIfNeeded(),
+        ),
+      );
+    }
     final prefs = await SharedPreferences.getInstance();
-    await backend;
-    unawaited(SupabaseService.signInAnonymouslyIfNeeded());
 
     final dark = switch (prefs.getString(ThemeModeNotifier.keyThemeMode)) {
       'dark' => true,
@@ -89,6 +98,9 @@ class _SproutBootstrapState extends State<_SproutBootstrap> {
       }
       return ProviderScope(
         overrides: [
+          recipeRepositoryProvider.overrideWith(
+            (ref) => RecipeRepository.bundled(),
+          ),
           tutorialStorageProvider.overrideWithValue(TutorialStorage(prefs)),
         ],
         child: SproutApp(

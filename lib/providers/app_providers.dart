@@ -65,6 +65,15 @@ String? preferredDietCode(List<String> preferences) {
 }
 
 // Home Carousels
+// Refresh daily recommendations and today's budget at local midnight.
+final kitchenDayProvider = Provider.autoDispose<DateTime>((ref) {
+  final now = DateTime.now();
+  final tomorrow = DateTime(now.year, now.month, now.day + 1);
+  final timer = Timer(tomorrow.difference(now), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return DateTime(now.year, now.month, now.day);
+});
+
 final trendingRecipesProvider = FutureProvider<List<Recipe>>((ref) async {
   final repo = ref.watch(recipeRepositoryProvider);
   final prefs = ref.watch(preferencesProvider);

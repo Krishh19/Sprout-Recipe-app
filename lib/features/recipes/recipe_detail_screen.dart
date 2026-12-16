@@ -1,3 +1,6 @@
+import '../../design/components/kitchen_icon.dart';
+import '../shopping/grocery_preview.dart';
+import '../../services/kitchen_ai.dart';
 import '../../design/motion.dart';
 import '../../design/components/sprout_recipe_card.dart';
 
@@ -95,7 +98,17 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
         });
       }
     } catch (e) {
-      debugPrint('Error translating recipe in detail screen: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is KitchenAiError
+                  ? e.message
+                  : 'Could not translate this recipe. Try again.',
+            ),
+          ),
+        );
+      }
       if (mounted) setState(() => _isTranslating = false);
     }
   }
@@ -416,10 +429,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                         context,
                         SproutMotion.medium,
                       ),
-                      child: Icon(
-                        _isSaved
-                            ? Icons.bookmark_rounded
-                            : Icons.bookmark_border_rounded,
+                      child: KitchenIcon(
+                        KitchenSymbol.cookbook,
+                        filled: _isSaved,
                         key: ValueKey(_isSaved),
                         color: _isSaved ? SproutColors.butter : Colors.white,
                       ),
@@ -682,9 +694,9 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.calendar_month_outlined,
-                                    size: 14,
+                                  KitchenIcon(
+                                    KitchenSymbol.planner,
+                                    size: 17,
                                     color: isDark
                                         ? const Color(0xFF68D391)
                                         : SproutColors.sproutGreen,
@@ -1013,13 +1025,18 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
               ),
               child: Row(
                 children: [
-                  Icon(
-                    _hasAddedToShoppingList
-                        ? Icons.check_circle_rounded
-                        : Icons.shopping_basket_outlined,
-                    color: SproutColors.sproutGreen,
-                    size: 20,
-                  ),
+                  if (_hasAddedToShoppingList)
+                    Icon(
+                      Icons.check_circle_rounded,
+                      color: SproutColors.accent,
+                      size: 20,
+                    )
+                  else
+                    KitchenIcon(
+                      KitchenSymbol.basket,
+                      color: SproutColors.accent,
+                      size: 22,
+                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -1054,22 +1071,34 @@ class _RecipeDetailScreenState extends ConsumerState<RecipeDetailScreen>
                           : () async {
                               setState(() => _addingGroceries = true);
                               try {
+                                String scaled(String line) =>
+                                    SproutIngredientScaler.scale(line, scale);
+                                final selected = await previewGroceries(
+                                  context,
+                                  all: _recipe.ingredients.map(scaled),
+                                  missing: missing.map(scaled),
+                                );
+                                if (!mounted || selected == null) return;
                                 await ref
                                     .read(shoppingListProvider.notifier)
                                     .addItems(
-                                      missing
-                                          .map(
-                                            (i) => SproutIngredientScaler.scale(
-                                              i,
-                                              scale,
-                                            ),
-                                          )
-                                          .toList(),
+                                      selected,
                                       recipeTitle: _recipe.displayTitle,
                                     );
                                 if (mounted) {
                                   setState(
-                                    () => _hasAddedToShoppingList = true,
+                                    () => _hasAddedToShoppingList = missing
+                                        .map(scaled)
+                                        .every(selected.contains),
+                                  );
+                                  ScaffoldMessenger.of(
+                                    this.context,
+                                  ).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Added ${selected.length} to your shopping list',
+                                      ),
+                                    ),
                                   );
                                 }
                               } catch (_) {

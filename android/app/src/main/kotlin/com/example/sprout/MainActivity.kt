@@ -23,6 +23,20 @@ class MainActivity : FlutterActivity() {
         widgets = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprout/kitchen")
         widgets?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "signKitchenRequest" -> {
+                    val payload = call.arguments as? String
+                    if (payload == null || payload.length > 4200000) {
+                        result.error("input", "Invalid request", null)
+                    } else {
+                        Thread {
+                            val proof = runCatching { KitchenProof.sign(payload) }.getOrNull()
+                            runOnUiThread {
+                                if (proof == null) result.error("attestation", "Device verification unavailable", null)
+                                else result.success(proof)
+                            }
+                        }.start()
+                    }
+                }
                 "zone" -> result.success(TimeZone.getDefault().id)
                 "launch" -> result.success(takeAction(intent))
                 "shopping" -> {

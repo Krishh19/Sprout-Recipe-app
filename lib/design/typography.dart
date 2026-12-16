@@ -22,8 +22,8 @@ class SproutTypography {
 
   static TextStyle h1({Color? color}) => TextStyle(
     fontFamily: 'Fraunces',
-    fontSize: 30,
-    height: 36 / 30,
+    fontSize: 27,
+    height: 33 / 27,
     fontWeight: FontWeight.w700,
     color: color ?? SproutColors.primaryInk,
     letterSpacing: -0.75,
@@ -31,8 +31,8 @@ class SproutTypography {
 
   static TextStyle h2({Color? color}) => TextStyle(
     fontFamily: 'Fraunces',
-    fontSize: 24,
-    height: 30 / 24,
+    fontSize: 22,
+    height: 28 / 22,
     letterSpacing: -0.55,
     fontWeight: FontWeight.w800,
     color: color ?? SproutColors.primaryInk,
@@ -40,8 +40,8 @@ class SproutTypography {
 
   static TextStyle h3({Color? color}) => TextStyle(
     fontFamily: 'Fraunces',
-    fontSize: 20,
-    height: 26 / 20,
+    fontSize: 19,
+    height: 24 / 19,
     fontWeight: FontWeight.w600,
     color: color ?? SproutColors.primaryInk,
   );
@@ -49,8 +49,8 @@ class SproutTypography {
   /// Editorial terracotta heading for special food modules (e.g. "Recent Cooks")
   static TextStyle editorialH2({Color? color}) => TextStyle(
     fontFamily: 'Fraunces',
-    fontSize: 24,
-    height: 30 / 24,
+    fontSize: 22,
+    height: 28 / 22,
     fontWeight: FontWeight.w700,
     color:
         color ??
@@ -61,8 +61,8 @@ class SproutTypography {
 
   static TextStyle editorialH3({Color? color}) => TextStyle(
     fontFamily: 'Fraunces',
-    fontSize: 20,
-    height: 26 / 20,
+    fontSize: 19,
+    height: 24 / 19,
     fontWeight: FontWeight.w700,
     color:
         color ??
@@ -159,10 +159,10 @@ class SproutTypography {
     FontWeight fontWeight = FontWeight.w500,
   }) => TextStyle(
     fontFamily: 'Karla',
-    fontSize: 12,
-    height: 16 / 12,
+    fontSize: 13,
+    height: 18 / 13,
     fontWeight: fontWeight,
-    color: color ?? SproutColors.muted,
+    color: color ?? SproutColors.secondaryInk,
   );
 
   static TextStyle button({

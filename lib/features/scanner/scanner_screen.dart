@@ -1,3 +1,5 @@
+import '../../services/kitchen_ai.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../design/colors.dart';
-import '../../design/components/sprout_bouncy_tap.dart';
+
 import '../../design/components/sprout_button.dart';
 import '../../design/components/sprout_empty_state.dart';
 import '../../design/components/sprout_filter_chip.dart';
@@ -36,20 +38,22 @@ enum ScannerMode { vision, barcode }
 class ScannerScreen extends ConsumerStatefulWidget {
   final bool isTabActive;
 
-  const ScannerScreen({super.key, this.isTabActive = true});
+  final ImagePicker? picker;
+  const ScannerScreen({super.key, this.isTabActive = true, this.picker});
 
   @override
   ConsumerState<ScannerScreen> createState() => _ScannerScreenState();
 }
 
 class _ScannerScreenState extends ConsumerState<ScannerScreen> {
-  final ImagePicker _picker = ImagePicker();
+  late final ImagePicker _picker = widget.picker ?? ImagePicker();
   final TextEditingController _manualInputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
   ScannerMode _mode = ScannerMode.vision;
   bool _isAnalyzing = false;
   Uint8List? _capturedBytes;
+  String? _scanError;
   int _scanRequest = 0;
 
   @override
@@ -83,25 +87,41 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     setState(() {
       _isAnalyzing = false;
       _capturedBytes = null;
+      _scanError = null;
     });
   }
 
   Future<void> _pickAndAnalyzeImage(ImageSource source) async {
     final request = ++_scanRequest;
     try {
-      final XFile? photo = await _picker.pickImage(
+      final photo = await _picker.pickImage(
         source: source,
         maxWidth: 1024,
         maxHeight: 1024,
-        imageQuality: 85,
+        imageQuality: 82,
       );
-
       if (photo == null) return;
+      final bytes = await photo.readAsBytes();
+      if (mounted && request == _scanRequest) await _analyze(bytes);
+    } catch (error) {
+      if (!mounted || request != _scanRequest) return;
+      setState(() {
+        _capturedBytes = null;
+        _scanError =
+            error is PlatformException && error.code.contains('access_denied')
+            ? 'Allow camera or photo access in your device settings.'
+            : 'Could not open this photo. Choose another image.';
+      });
+    }
+  }
 
-      final Uint8List bytes = await photo.readAsBytes();
+  Future<void> _analyze(Uint8List bytes) async {
+    final request = ++_scanRequest;
+    try {
       if (!mounted || request != _scanRequest) return;
 
       setState(() {
+        _scanError = null;
         _isAnalyzing = true;
         _capturedBytes = bytes;
       });
@@ -119,21 +139,14 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (!mounted || request != _scanRequest) return;
 
       if (detected.isEmpty) {
-        setState(() {
-          _isAnalyzing = false;
-          _capturedBytes = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'No ingredients recognized. Try taking a closer, well-lit photo.',
-            ),
-          ),
+        throw const KitchenAiError(
+          'No groceries recognized. Try a closer photo in better light.',
         );
-        return;
       }
-
-      setState(() => _isAnalyzing = false);
+      setState(() {
+        _isAnalyzing = false;
+        _capturedBytes = null;
+      });
       await ScannedIngredientsSheet.show(
         context,
         detectedIngredients: detected,
@@ -160,17 +173,8 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (!mounted || request != _scanRequest) return;
       setState(() {
         _isAnalyzing = false;
-        _capturedBytes = null;
+        _scanError = error is KitchenAiError ? error.message : 'Could not complete this scan. Retry or enter ingredients manually.';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is PlatformException && error.code.contains('access_denied')
-                ? 'Camera or photo access is off. Allow access in Settings or add items manually.'
-                : 'Could not complete the scan. Try again or add items manually.',
-          ),
-        ),
-      );
     }
   }
 
@@ -269,9 +273,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       backgroundColor: Colors.transparent,
       body: CustomScrollView(
         controller: _scrollController,
-        physics: _isAnalyzing
-            ? const NeverScrollableScrollPhysics()
-            : const BouncingScrollPhysics(),
+        physics: const BouncingScrollPhysics(),
         slivers: [
           // 1 & 2: Sage Green Upper Container enclosing Brand, Mascot & Mode Tabs (Reference 3)
           SliverToBoxAdapter(
@@ -361,31 +363,61 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
               ),
             ),
 
-            if (!_isAnalyzing) ...[
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
-              SliverToBoxAdapter(child: _buildCaptureControlBar(isDark)),
-            ],
-          ],
-
-          const SliverToBoxAdapter(child: SizedBox(height: 14)),
-
-          // 4. Analyzing State Components: 3-Step Checklist Card & Pro Tip Card
-          if (_isAnalyzing) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
-                ),
-                child: Semantics(
-                  liveRegion: true,
-                  child: const Center(child: Text('Analyzing photo…')),
+            if (!_isAnalyzing && _scanError != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: Material(
+                    color: SproutColors.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              _scanError!,
+                              style: SproutTypography.body(),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              if (_capturedBytes case final bytes?)
+                                FilledButton.icon(
+                                  onPressed: () => _analyze(bytes),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: const Text('Retry scan'),
+                                ),
+                              TextButton(
+                                onPressed: _showAddManualIngredientSheet,
+                                child: const Text('Add manually'),
+                              ),
+                              IconButton(
+                                tooltip: 'Dismiss',
+                                onPressed: _cancelScan,
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 10)),
+            if (!_isAnalyzing) ...[
+              const SliverToBoxAdapter(child: SizedBox(height: 12)),
+              SliverToBoxAdapter(child: _buildCaptureControlBar()),
+            ],
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 14)),
+          if (_isAnalyzing) ...[
             const SliverToBoxAdapter(child: ScannerProTipCard()),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            const SliverToBoxAdapter(child: SizedBox(height: 190)),
           ]
           // 5. Idle / Ready State Components: Quick Add & Ingredients List
           else ...[
@@ -704,135 +736,26 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     );
   }
 
-  Widget _buildCaptureControlBar(bool isDark) {
+  Widget _buildCaptureControlBar() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        crossAxisAlignment: CrossAxisAlignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 10,
+        runSpacing: 8,
         children: [
-          // 1. Gallery Button
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SproutBouncyTap(
-                onTap: () => _pickAndAnalyzeImage(ImageSource.gallery),
-                child: Semantics(
-                  button: true,
-                  label: 'Choose photo from gallery',
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? SproutColors.nightElevatedSurface
-                          : SproutColors.surface,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.12)
-                            : SproutColors.subtleBorder,
-                        width: 1.2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: isDark ? 0.25 : 0.05,
-                          ),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Icon(
-                      Icons.photo_library_rounded,
-                      color: isDark
-                          ? SproutColors.nightPrimaryInk
-                          : SproutColors.textPrimary,
-                      size: 22,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Gallery',
-                style: SproutTypography.caption(
-                  color: isDark
-                      ? SproutColors.nightSecondaryInk
-                      : SproutColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ).copyWith(fontSize: 11),
-              ),
-            ],
+          FilledButton.icon(
+            onPressed: () {
+              SproutHaptics.selection();
+              _pickAndAnalyzeImage(ImageSource.camera);
+            },
+            icon: const Icon(Icons.photo_camera_outlined, size: 21),
+            label: const Text('Take photo'),
           ),
-
-          // 2. Large Central Shutter Button
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SproutBouncyTap(
-                onTap: () {
-                  SproutHaptics.heavy();
-                  _pickAndAnalyzeImage(ImageSource.camera);
-                },
-                child: Semantics(
-                  button: true,
-                  label: 'Capture photo of ingredients',
-                  child: Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isDark
-                            ? const Color(0xFF69F0AE).withValues(alpha: 0.6)
-                            : SproutColors.forestGreen.withValues(alpha: 0.45),
-                        width: 3.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color:
-                              (isDark
-                                      ? const Color(0xFF69F0AE)
-                                      : SproutColors.forestGreen)
-                                  .withValues(alpha: isDark ? 0.35 : 0.25),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Center(
-                      child: Container(
-                        width: 60,
-                        height: 60,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF264C37)
-                              : SproutColors.forestGreen,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.camera_alt_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Capture',
-                style: SproutTypography.caption(
-                  color: isDark
-                      ? SproutColors.nightPrimaryInk
-                      : SproutColors.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ).copyWith(fontSize: 12),
-              ),
-            ],
+          OutlinedButton.icon(
+            onPressed: () => _pickAndAnalyzeImage(ImageSource.gallery),
+            icon: const Icon(Icons.photo_library_outlined, size: 20),
+            label: const Text('Gallery'),
           ),
         ],
       ),

@@ -1,3 +1,4 @@
+import '../../services/kitchen_ai.dart';
 import '../../design/components/living_sprout.dart';
 import '../../design/components/sprout_illustration.dart';
 
@@ -7,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../design/colors.dart';
@@ -24,9 +24,6 @@ import '../../models/cook_session.dart';
 import '../../models/cooking_timer.dart';
 import '../../models/recipe.dart';
 import '../../providers/app_providers.dart';
-import '../../services/voice_cooking_service.dart';
-import '../../services/gemini_tts_service.dart';
-import '../../services/gemini_sous_chef_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/in_app_review_service.dart';
 import '../../services/recipe_translation_service.dart';
@@ -53,11 +50,7 @@ class CookingScreen extends ConsumerStatefulWidget {
 class _CookingScreenState extends ConsumerState<CookingScreen>
     with WidgetsBindingObserver {
   final PageController _pageController = PageController();
-  final GeminiTtsService _geminiTts = GeminiTtsService();
-  final FlutterTts _flutterTts = FlutterTts();
   int _currentStep = 0;
-  bool _isSpeaking = false;
-  bool _isSynthesizingTts = false;
 
   // Active Translated Recipe & Bilingual Mode
   late Recipe _activeRecipe;
@@ -81,21 +74,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
   bool get _isLowLight => SproutColors.isDarkMode;
   bool _isTimerMorphedToTop = false;
 
-  // Hands-free Voice Cooking & Notifications
-  final VoiceCookingService _voiceCookingService = VoiceCookingService();
-  bool _isVoiceListening = false;
-  bool _isConnectingVoice = false;
-  String? _voiceError;
-  String? _currentPartialTranscript;
-
-  // AI Sous-Chef Sprout Conversational Assistant
-  final GeminiSousChefService _sousChefService = GeminiSousChefService();
   late final MultiTimerController _multiTimerController;
-  String? _lastSproutQuestion;
-  String? _lastSproutAnswer;
-  bool _isChefSproutThinking = false;
-  String? _voiceFeedbackMessage;
-  Timer? _voiceFeedbackTimer;
 
   @override
   void initState() {
@@ -119,10 +98,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     final isSourceHindi = RecipeTranslationService.isRecipeHindi(widget.recipe);
     _currentLanguage = isSourceHindi ? 'hi' : 'en';
 
-    _initFlutterTts();
-    _initVoiceBargeIn();
-    _prefetchTts(_currentStep);
-    _prefetchTts(_currentStep + 1);
     if (_stepTimer == null) _checkForSmartTimer(_currentStep);
     SproutNotificationService().initialize();
   }
@@ -137,73 +112,14 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     }
   }
 
-  Future<void> _initFlutterTts() async {
-    try {
-      await _flutterTts.awaitSpeakCompletion(true);
-      if (!mounted) return;
-      _flutterTts.setCompletionHandler(() async {
-        await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _voiceCookingService.isSessionActive,
-        );
-        if (mounted) {
-          setState(() {
-            _isSpeaking = false;
-            _isSynthesizingTts = false;
-          });
-        }
-      });
-      _flutterTts.setErrorHandler((_) async {
-        await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _voiceCookingService.isSessionActive,
-        );
-        if (mounted) {
-          setState(() {
-            _isSpeaking = false;
-            _isSynthesizingTts = false;
-          });
-        }
-      });
-      _flutterTts.setCancelHandler(() async {
-        await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _voiceCookingService.isSessionActive,
-        );
-        if (mounted) {
-          setState(() {
-            _isSpeaking = false;
-            _isSynthesizingTts = false;
-          });
-        }
-      });
-    } catch (_) {}
-  }
-
-  void _initVoiceBargeIn() {
-    _voiceCookingService.onBargeIn = () async {
-      if (_isSpeaking || _isSynthesizingTts) {
-        await _geminiTts.stopAudio();
-        try {
-          await _flutterTts.stop();
-        } catch (_) {}
-        if (mounted) {
-          setState(() {
-            _isSpeaking = false;
-            _isSynthesizingTts = false;
-          });
-        }
-      }
-    };
-  }
-
   @override
   void dispose() {
     unawaited(_setAwake(false));
     WidgetsBinding.instance.removeObserver(this);
-    _closeVoiceSession();
     _countdownTimer?.cancel();
     _multiTimerController.dispose();
     _timerSecondsNotifier.dispose();
     _isTimerRunningNotifier.dispose();
-    _voiceFeedbackTimer?.cancel();
     SproutNotificationService().cancel(1001);
     _pageController.dispose();
     super.dispose();
@@ -237,11 +153,19 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
           _isTranslating = false;
         });
         _checkForSmartTimer(_currentStep);
-        _prefetchTts(_currentStep);
-        _prefetchTts(_currentStep + 1);
       }
     } catch (e) {
-      debugPrint('Error toggling language: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is KitchenAiError
+                  ? e.message
+                  : 'Could not translate this recipe. Try again.',
+            ),
+          ),
+        );
+      }
       if (mounted) setState(() => _isTranslating = false);
     }
   }
@@ -294,485 +218,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
       _isTimerRunning = timer.deadline != null && _timerSecondsRemaining > 0;
       if (_isTimerRunning) _startTimerTicker();
     }
-  }
-
-  void _prefetchTts(int stepIndex) {
-    if (stepIndex >= 0 && stepIndex < _activeRecipe.instructions.length) {
-      final cleanText = _cleanStepInstruction(
-        _activeRecipe.instructions[stepIndex],
-      );
-      final isHindi =
-          _currentLanguage == 'hi' ||
-          RecipeTranslationService.isHindi(cleanText);
-      _geminiTts.getOrSynthesizeSpeech(
-        text: cleanText,
-        recipeId: widget.recipe.id,
-        stepNumber: stepIndex + 1,
-        isHindi: isHindi,
-      );
-    }
-  }
-
-  Future<void> _speakWithDeviceTts(String text, {required bool isHindi}) async {
-    try {
-      await _geminiTts.stopAudio();
-      if (mounted) setState(() => _isSpeaking = true);
-      if (isHindi) {
-        try {
-          await _flutterTts.setLanguage("hi-IN");
-          await _flutterTts.setSpeechRate(0.48);
-        } catch (_) {}
-      } else {
-        try {
-          await _flutterTts.setLanguage("en-US");
-          await _flutterTts.setSpeechRate(0.5);
-        } catch (_) {}
-      }
-      final res = await _flutterTts.speak(text);
-      // If awaitSpeakCompletion completed (or failed synchronously with != 1), finalize cleanly
-      if (mounted && _isSpeaking) {
-        await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _voiceCookingService.isSessionActive,
-        );
-        if (mounted) setState(() => _isSpeaking = false);
-      } else if (res != 1 && mounted) {
-        setState(() => _isSpeaking = false);
-      }
-    } catch (e) {
-      debugPrint('Device TTS speak error: $e');
-      await _voiceCookingService.onTtsFinished(
-        resumeIfHandsFree: _voiceCookingService.isSessionActive,
-      );
-      if (mounted) setState(() => _isSpeaking = false);
-    }
-  }
-
-  void _speakCurrentStep() async {
-    // If currently speaking or synthesizing, stop immediately
-    if (_isSpeaking || _isSynthesizingTts) {
-      await _geminiTts.stopAudio();
-      try {
-        await _flutterTts.stop();
-      } catch (_) {}
-      await _voiceCookingService.onTtsFinished(
-        resumeIfHandsFree: _isVoiceListening,
-      );
-      if (mounted) {
-        setState(() {
-          _isSpeaking = false;
-          _isSynthesizingTts = false;
-        });
-      }
-      return;
-    }
-
-    final rawText = _activeRecipe.instructions[_currentStep];
-    final stepText = _cleanStepInstruction(rawText);
-    final currentStepNumber = _currentStep + 1;
-    final isHindi =
-        _currentLanguage == 'hi' || RecipeTranslationService.isHindi(rawText);
-
-    // Mutual Exclusion: Stop SpeechRecognizer mic before starting TTS
-    await _voiceCookingService.stopMicForTts();
-    setState(() => _isSynthesizingTts = true);
-
-    try {
-      // High-fidelity human conversational Gemini AI voice with Aoede voice (Hindi/English)
-      final audioPath = await _geminiTts.getOrSynthesizeSpeech(
-        text: stepText,
-        recipeId: widget.recipe.id,
-        stepNumber: currentStepNumber,
-        isHindi: isHindi,
-      );
-
-      if (!mounted) return;
-      setState(() => _isSynthesizingTts = false);
-
-      if (audioPath != null) {
-        try {
-          await _flutterTts.stop();
-        } catch (_) {}
-        setState(() => _isSpeaking = true);
-        await _geminiTts.playAudio(
-          audioPath,
-          onComplete: () async {
-            await _voiceCookingService.onTtsFinished(
-              resumeIfHandsFree: _voiceCookingService.isSessionActive,
-            );
-            if (mounted) {
-              setState(() => _isSpeaking = false);
-            }
-          },
-        );
-      } else {
-        // Seamless on-device TTS fallback
-        await _speakWithDeviceTts(stepText, isHindi: isHindi);
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isSynthesizingTts = false);
-      // Fallback to on-device TTS on exception
-      await _speakWithDeviceTts(stepText, isHindi: isHindi);
-    }
-  }
-
-  void _showVoiceFeedback(String message) {
-    _voiceFeedbackTimer?.cancel();
-    if (mounted) {
-      setState(() => _voiceFeedbackMessage = message);
-      _voiceFeedbackTimer = Timer(const Duration(milliseconds: 2600), () {
-        if (mounted) {
-          setState(() => _voiceFeedbackMessage = null);
-        }
-      });
-    }
-  }
-
-  Future<void> _closeVoiceSession() async {
-    await _voiceCookingService.stopListening();
-    await _geminiTts.stopAudio();
-    try {
-      await _flutterTts.stop();
-    } catch (_) {}
-    if (mounted) {
-      setState(() {
-        _isVoiceListening = false;
-        _isConnectingVoice = false;
-        _isChefSproutThinking = false;
-        _isSpeaking = false;
-        _isSynthesizingTts = false;
-        _currentPartialTranscript = null;
-        _lastSproutAnswer = null;
-        _lastSproutQuestion = null;
-        _voiceError = null;
-      });
-    }
-  }
-
-  Future<void> _startAskSproutVoiceSession() async {
-    // If TTS is currently speaking, barge-in / interrupt immediately!
-    if (_isSpeaking || _isSynthesizingTts) {
-      await _geminiTts.stopAudio();
-      try {
-        await _flutterTts.stop();
-      } catch (_) {}
-      if (mounted) {
-        setState(() {
-          _isSpeaking = false;
-          _isSynthesizingTts = false;
-        });
-      }
-    }
-
-    setState(() {
-      _isConnectingVoice = true;
-      _voiceError = null;
-      _currentPartialTranscript = null;
-      _lastSproutAnswer = null;
-    });
-
-    final ok = await _voiceCookingService.initialize();
-    if (!ok) {
-      if (mounted) {
-        setState(() {
-          _isConnectingVoice = false;
-          _voiceError = 'Microphone permission required for Ask Sprout.';
-        });
-      }
-      return;
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _isConnectingVoice = false;
-      _isVoiceListening = true;
-      _currentPartialTranscript = null;
-      _voiceError = null;
-    });
-
-    await _voiceCookingService.startListening(
-      onListeningChanged: () {
-        if (mounted) {
-          setState(() {
-            _isVoiceListening = _voiceCookingService.isListening;
-          });
-        }
-      },
-      onPartialTranscript: (transcript) {
-        if (mounted) {
-          setState(() => _currentPartialTranscript = transcript);
-        }
-      },
-      onError: (errMsg) {
-        if (mounted) {
-          setState(() {
-            _isVoiceListening = false;
-            _voiceError = errMsg;
-          });
-        }
-      },
-      onCommand: (cmd, spokenText) {
-        if (!mounted) return;
-        _handleVoiceCommand(cmd, spokenText);
-      },
-    );
-  }
-
-  void _toggleVoiceControl() async {
-    final isLiveActive =
-        _voiceCookingService.isSessionActive ||
-        _isVoiceListening ||
-        _isConnectingVoice ||
-        _isChefSproutThinking ||
-        _isSpeaking;
-    if (isLiveActive) {
-      await _closeVoiceSession();
-    } else {
-      await _startAskSproutVoiceSession();
-    }
-  }
-
-  void _handleVoiceCommand(VoiceCookingCommand cmd, String spokenText) {
-    SproutHaptics.medium();
-    switch (cmd) {
-      case VoiceCookingCommand.next:
-        _showVoiceFeedback("Heard 'Next' ⏭️");
-        if (_currentStep < widget.recipe.instructions.length - 1) {
-          _goToStep(_currentStep + 1);
-        } else {
-          _completeCooking();
-        }
-        break;
-
-      case VoiceCookingCommand.previous:
-        _showVoiceFeedback("Heard 'Back' ⏮️");
-        if (_currentStep > 0) {
-          _goToStep(_currentStep - 1);
-        }
-        break;
-
-      case VoiceCookingCommand.read:
-        _showVoiceFeedback("Reading Step ${_currentStep + 1} 🔊");
-        _speakCurrentStep();
-        break;
-
-      case VoiceCookingCommand.timer:
-        _showVoiceFeedback(
-          _isTimerRunning ? "Pausing Timer ⏱️" : "Starting Timer ⏱️",
-        );
-        _toggleTimer();
-        break;
-
-      case VoiceCookingCommand.stop:
-        _showVoiceFeedback("Stopped ⏹️");
-        if (_isTimerRunning) _toggleTimer();
-        if (_isSpeaking || _isSynthesizingTts) {
-          _geminiTts.stopAudio();
-          setState(() {
-            _isSpeaking = false;
-            _isSynthesizingTts = false;
-          });
-          _voiceCookingService.onTtsFinished(
-            resumeIfHandsFree: _isVoiceListening,
-          );
-        }
-        break;
-
-      case VoiceCookingCommand.question:
-        _showVoiceFeedback("Chef Sprout is thinking... 🧑‍🍳");
-        _askChefSprout(spokenText);
-        break;
-
-      case VoiceCookingCommand.unknown:
-        break;
-    }
-  }
-
-  Future<void> _askChefSprout(String question) async {
-    // Mutual Exclusion: Stop SpeechRecognizer and any playing audio before processing or speaking
-    await _voiceCookingService.stopMicForTts();
-    _voiceCookingService.setVoiceState(CookingVoiceState.processing);
-    await _geminiTts.stopAudio();
-    try {
-      await _flutterTts.stop();
-    } catch (_) {}
-
-    setState(() {
-      _isChefSproutThinking = true;
-      _isSpeaking = false;
-      _voiceError = null;
-      _lastSproutQuestion = question;
-      _lastSproutAnswer = null;
-    });
-
-    try {
-      final isHindi =
-          _currentLanguage == 'hi' ||
-          RecipeTranslationService.isHindi(_activeRecipe.title);
-      final instructions = _activeRecipe.instructions;
-      final safeIndex = instructions.isEmpty
-          ? 0
-          : _currentStep.clamp(0, instructions.length - 1);
-      final stepText = instructions.isEmpty ? '' : instructions[safeIndex];
-
-      final answer = await _sousChefService.askCookingQuestion(
-        question: question,
-        recipeTitle: _activeRecipe.displayTitle,
-        ingredients: _activeRecipe.ingredients,
-        currentStepText: stepText,
-        stepNumber: safeIndex + 1,
-        isHindi: isHindi,
-      );
-
-      if (!mounted) return;
-
-      if (answer != null && answer.isNotEmpty) {
-        setState(() {
-          _isChefSproutThinking = false;
-          _lastSproutAnswer = answer;
-        });
-
-        // Synthesize spoken answer with Gemini natural voice
-        _voiceCookingService.setVoiceState(CookingVoiceState.speaking);
-        final answerIsHindi =
-            isHindi || RecipeTranslationService.isHindi(answer);
-        final audioPath = await _geminiTts.synthesizeSpokenAnswer(
-          text: answer,
-          answerId:
-              '${widget.recipe.id}_q_${DateTime.now().millisecondsSinceEpoch}',
-          isHindi: answerIsHindi,
-        );
-
-        if (audioPath != null && mounted) {
-          try {
-            await _flutterTts.stop();
-          } catch (_) {}
-          setState(() => _isSpeaking = true);
-          await _geminiTts.playAudio(
-            audioPath,
-            onComplete: () async {
-              await _voiceCookingService.onTtsFinished(
-                resumeIfHandsFree: _voiceCookingService.isSessionActive,
-              );
-              if (mounted) {
-                setState(() => _isSpeaking = false);
-              }
-            },
-          );
-        } else if (mounted) {
-          await _speakWithDeviceTts(answer, isHindi: answerIsHindi);
-        }
-      } else {
-        setState(() {
-          _isChefSproutThinking = false;
-          _voiceError =
-              "Chef Sprout couldn't reach the server. Tap keyboard to retry.";
-        });
-        await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _voiceCookingService.isSessionActive,
-        );
-      }
-    } catch (e) {
-      debugPrint('Error asking Chef Sprout: $e');
-      if (mounted) {
-        setState(() {
-          _isChefSproutThinking = false;
-          _voiceError = "Could not process question. Tap to type or retry.";
-        });
-        await _voiceCookingService.onTtsFinished(
-          resumeIfHandsFree: _voiceCookingService.isSessionActive,
-        );
-      }
-    }
-  }
-
-  void _showAskChefSproutDialog() {
-    final textController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SproutColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Image.asset(
-              SproutAssets.stylingCookingMascot,
-              width: 30,
-              height: 30,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'Ask Chef Sprout',
-              style: SproutTypography.h3(color: SproutColors.primaryInk),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Ask any culinary question about Step ${_currentStep + 1} (e.g. substitutions, temperature, or cooking tips)',
-              style: SproutTypography.caption(color: SproutColors.secondaryInk),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textController,
-              autofocus: true,
-              style: SproutTypography.body(color: SproutColors.primaryInk),
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                hintText: 'e.g. Can I use butter instead of oil?',
-                hintStyle: SproutTypography.body(color: SproutColors.sage),
-                filled: true,
-                fillColor: SproutColors.canvas,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(
-                    color: SproutColors.sage.withValues(alpha: 0.3),
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: const BorderSide(
-                    color: SproutColors.sproutGreen,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-              onSubmitted: (val) {
-                if (val.trim().isNotEmpty) {
-                  Navigator.of(ctx).pop();
-                  _askChefSprout(val.trim());
-                }
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              'Cancel',
-              style: SproutTypography.body(color: SproutColors.secondaryInk),
-            ),
-          ),
-          SproutButton(
-            label: 'Ask',
-            width: 90,
-            height: 40,
-            onPressed: () {
-              final q = textController.text.trim();
-              if (q.isNotEmpty) {
-                Navigator.of(ctx).pop();
-                _askChefSprout(q);
-              }
-            },
-          ),
-        ],
-      ),
-    ).then((_) => textController.dispose());
   }
 
   int _extractDurationSeconds(String text) {
@@ -1086,13 +531,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     });
     _checkForSmartTimer(index);
     _saveSession();
-    _prefetchTts(index + 1);
-    if (_isSpeaking) {
-      _geminiTts.stopAudio();
-      _voiceCookingService.setNarrating(false);
-      _isSpeaking = false;
-      _speakCurrentStep();
-    }
   }
 
   Future<bool> _confirmExitCooking() async {
@@ -2069,71 +1507,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     );
   }
 
-  // --- UNIFIED ASK SPROUT 🎤 PILL (TOP BAR TRAILING) ---
-  Widget _buildUnifiedAskChefSproutPill(
-    Color surfaceColor,
-    Color borderColor,
-    Color accentColor,
-  ) {
-    final isLiveActive =
-        _voiceCookingService.isSessionActive ||
-        _isVoiceListening ||
-        _isConnectingVoice ||
-        _isChefSproutThinking ||
-        _isSpeaking;
-
-    return Tooltip(
-      message: isLiveActive
-          ? 'Close Ask Sprout'
-          : 'Ask Sprout (voice / question)',
-      child: SproutBouncyTap(
-        onTap: _toggleVoiceControl,
-        onLongPress: _showAskChefSproutDialog,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: isLiveActive
-                ? SproutColors.tomato
-                : SproutColors.sproutGreen.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isLiveActive
-                  ? SproutColors.tomato
-                  : SproutColors.sproutGreen.withValues(alpha: 0.35),
-              width: 1.2,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedScale(
-                duration: SproutMotion.scaled(context, SproutMotion.settle),
-                scale: isLiveActive ? 1.2 : 1,
-                curve: SproutMotion.bounce,
-                child: Icon(
-                  isLiveActive ? Icons.mic_rounded : Icons.mic_none_rounded,
-                  size: 17,
-                  color: isLiveActive ? Colors.white : accentColor,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                'Ask Sprout',
-                style: TextStyle(
-                  fontFamily: 'Karla',
-                  color: isLiveActive ? Colors.white : SproutColors.sproutGreen,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   // --- BILINGUAL TRANSLATION SWITCHER PILL [ 🌐 EN | HI ] ---
   Widget _buildLanguageSwitcherPill(
     Color surfaceColor,
@@ -2438,289 +1811,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
     );
   }
 
-  // --- COMPACT ASK SPROUT STATUS INDICATOR (~40dp height, Zero Screen Obstruction) ---
-  Widget _buildCompactVoiceStatusIndicator({
-    required Color surfaceColor,
-    required Color borderColor,
-    required Color primaryTextColor,
-    required Color secondaryTextColor,
-    required Color accentColor,
-  }) {
-    final isConnecting = _isConnectingVoice;
-    final isListening = _isVoiceListening;
-    final isProcessing = _isChefSproutThinking;
-    final isSpeaking = _isSpeaking;
-    final hasAnswer = _lastSproutAnswer != null;
-    final hasError = _voiceError != null;
-    final hasFeedback = _voiceFeedbackMessage != null;
-
-    if (!isConnecting &&
-        !isListening &&
-        !isProcessing &&
-        !isSpeaking &&
-        !hasAnswer &&
-        !hasError &&
-        !hasFeedback) {
-      return const SizedBox.shrink();
-    }
-
-    Widget leadingWidget;
-    Widget messageWidget;
-
-    if (hasFeedback &&
-        !isProcessing &&
-        !isSpeaking &&
-        !hasAnswer &&
-        !hasError) {
-      leadingWidget = Icon(
-        Icons.check_circle_outline_rounded,
-        size: 16,
-        color: accentColor,
-      );
-      messageWidget = Text(
-        _voiceFeedbackMessage!,
-        style: TextStyle(
-          fontFamily: 'Karla',
-          color: accentColor,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
-    } else if (hasError) {
-      leadingWidget = const Icon(
-        Icons.error_outline_rounded,
-        size: 16,
-        color: SproutColors.tomato,
-      );
-      messageWidget = GestureDetector(
-        onTap: _showAskChefSproutDialog,
-        child: Text(
-          _voiceError!,
-          style: TextStyle(
-            fontFamily: 'Karla',
-            color: SproutColors.tomato,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      );
-    } else if (isProcessing) {
-      leadingWidget = const SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(SproutColors.carrot),
-        ),
-      );
-      messageWidget = Text(
-        _lastSproutQuestion != null
-            ? 'Thinking: "${_lastSproutQuestion!}"'
-            : 'Chef Sprout is thinking...',
-        style: TextStyle(
-          fontFamily: 'Karla',
-          color: primaryTextColor,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
-    } else if (isConnecting) {
-      leadingWidget = SizedBox(
-        width: 14,
-        height: 14,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(accentColor),
-        ),
-      );
-      messageWidget = Text(
-        'Connecting to Ask Sprout...',
-        style: TextStyle(
-          fontFamily: 'Karla',
-          color: secondaryTextColor,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
-    } else if (isSpeaking || hasAnswer) {
-      leadingWidget = Icon(
-        Icons.volume_up_rounded,
-        size: 16,
-        color: accentColor,
-      );
-      messageWidget = Text(
-        _lastSproutAnswer ?? 'Chef Sprout is speaking...',
-        style: TextStyle(
-          fontFamily: 'Karla',
-          color: primaryTextColor,
-          fontSize: 12.5,
-          height: 1.35,
-          fontWeight: FontWeight.w500,
-        ),
-        maxLines: 4,
-        overflow: TextOverflow.ellipsis,
-      );
-    } else {
-      leadingWidget = Container(
-        width: 8,
-        height: 8,
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          color: SproutColors.tomato,
-        ),
-      );
-      final hasTranscript =
-          _currentPartialTranscript != null &&
-          _currentPartialTranscript!.isNotEmpty;
-      messageWidget = Text(
-        hasTranscript
-            ? '“${_currentPartialTranscript!}”'
-            : 'Listening... Ask anything about this step',
-        style: TextStyle(
-          fontFamily: 'Karla',
-          color: hasTranscript ? primaryTextColor : secondaryTextColor,
-          fontSize: 12,
-          fontWeight: hasTranscript ? FontWeight.w600 : FontWeight.w500,
-          fontStyle: hasTranscript ? FontStyle.italic : FontStyle.normal,
-        ),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-      child: Material(
-        elevation: 2,
-        borderRadius: BorderRadius.circular(16),
-        color: Colors.transparent,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 42),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: _isLowLight ? const Color(0xEE1A2820) : surfaceColor,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: hasError
-                  ? SproutColors.tomato.withValues(alpha: 0.5)
-                  : (isProcessing
-                        ? SproutColors.carrot.withValues(alpha: 0.5)
-                        : (isListening
-                              ? SproutColors.tomato.withValues(alpha: 0.5)
-                              : accentColor.withValues(alpha: 0.35))),
-              width: 1.2,
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              leadingWidget,
-              const SizedBox(width: 8),
-              Expanded(child: messageWidget),
-              if (!isProcessing) ...[
-                const SizedBox(width: 4),
-                Tooltip(
-                  message: 'Type question',
-                  child: SproutBouncyTap(
-                    onTap: _showAskChefSproutDialog,
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        Icons.keyboard_alt_outlined,
-                        size: 16,
-                        color: secondaryTextColor,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              if (hasAnswer && !isProcessing && !hasError) ...[
-                const SizedBox(width: 2),
-                Tooltip(
-                  message: 'Replay answer',
-                  child: SproutBouncyTap(
-                    onTap: () async {
-                      if (_lastSproutAnswer != null) {
-                        await _voiceCookingService.stopMicForTts();
-                        setState(() => _isSpeaking = true);
-                        final isHindi =
-                            _currentLanguage == 'hi' ||
-                            RecipeTranslationService.isHindi(
-                              _lastSproutAnswer!,
-                            );
-                        final audioPath = await _geminiTts
-                            .synthesizeSpokenAnswer(
-                              text: _lastSproutAnswer!,
-                              answerId: 'replay_${_lastSproutAnswer.hashCode}',
-                              isHindi: isHindi,
-                            );
-                        if (audioPath != null && mounted) {
-                          try {
-                            await _flutterTts.stop();
-                          } catch (_) {}
-                          await _geminiTts.playAudio(
-                            audioPath,
-                            onComplete: () async {
-                              await _voiceCookingService.onTtsFinished(
-                                resumeIfHandsFree:
-                                    _voiceCookingService.isSessionActive,
-                              );
-                              if (mounted) setState(() => _isSpeaking = false);
-                            },
-                          );
-                        } else if (mounted) {
-                          await _speakWithDeviceTts(
-                            _lastSproutAnswer!,
-                            isHindi: isHindi,
-                          );
-                        }
-                      }
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        Icons.replay_rounded,
-                        size: 16,
-                        color: accentColor,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(width: 4),
-              Tooltip(
-                message: 'Close',
-                child: SproutBouncyTap(
-                  onTap: _closeVoiceSession,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: secondaryTextColor.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 14,
-                      color: secondaryTextColor,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.watch(themeModeProvider);
@@ -2762,7 +1852,7 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
             children: [
               Column(
                 children: [
-                  // --- CLEANED TOP BAR: Exit [✕] | Centered STEP X OF Y + Recipe Title | Language Switcher | Ask Sprout 🎤 ---
+                  // --- CLEANED TOP BAR: Exit [✕] | Centered STEP X OF Y + Recipe Title | Language Switcher ---
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12.0,
@@ -2849,14 +1939,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                           accentColor,
                           secondaryTextColor,
                         ),
-                        const SizedBox(width: 6),
-
-                        // Trailing Unified Ask Chef Sprout 🎤 Button (animates with flutter_animate)
-                        _buildUnifiedAskChefSproutPill(
-                          surfaceColor,
-                          borderColor,
-                          accentColor,
-                        ),
                       ],
                     ),
                   ),
@@ -2905,19 +1987,6 @@ class _CookingScreenState extends ConsumerState<CookingScreen>
                     ),
                   ),
                   const SizedBox(height: 8),
-
-                  // Assistant Voice Banner in layout flow (Smooth AnimatedSize, never obscures top bar)
-                  AnimatedSize(
-                    duration: SproutMotion.scaled(context, SproutMotion.medium),
-                    curve: Curves.easeOutCubic,
-                    child: _buildCompactVoiceStatusIndicator(
-                      surfaceColor: surfaceColor,
-                      borderColor: borderColor,
-                      primaryTextColor: primaryTextColor,
-                      secondaryTextColor: secondaryTextColor,
-                      accentColor: accentColor,
-                    ),
-                  ),
 
                   // Morphed Sticky Top Timer
                   if (_isTimerMorphedToTop &&

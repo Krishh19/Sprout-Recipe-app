@@ -1007,7 +1007,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _includedIngredients.isNotEmpty ||
         _excludedIngredients.isNotEmpty;
 
-    final topPadding = MediaQuery.paddingOf(context).top;
     final isDiscoveryMode =
         _searchController.text.trim().isEmpty &&
         !hasActiveFilters &&
@@ -1020,15 +1019,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     return SproutScaffold(
       backgroundColor: Colors.transparent,
-      body: RefreshIndicator(
-        color: SproutColors.forestGreen,
-        backgroundColor: SproutColors.surface,
-        edgeOffset: topPadding,
-        onRefresh: () async {
-          await _performSearch();
-          await _loadRecommendedRecipes();
-        },
-        child: CustomScrollView(
+      body: CustomScrollView(
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
@@ -1608,7 +1599,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ],
           ],
         ),
-      ),
     );
   }
 }

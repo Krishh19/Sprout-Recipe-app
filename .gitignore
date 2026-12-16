@@ -55,13 +55,25 @@ security-audit/
 # Security and Credentials
 .env
 *.env
+.env.*
+!.env.example
+__pycache__/
+sprout-access.txt
+.vercel/
 key.properties
 *.jks
 *.keystore
 *.apk
-Sprout.apk
-sprout.apk
+*.aab
+*.apks
+*.idsig
+*.p12
+*.pem
+*.key
+*.key.properties
 android/build/reports/
 
 # Local recipe image backups and compression cache
 .sprout-images/
+
+/backend/node_modules/

@@ -1,35 +1,12 @@
 # Security Policy
 
-## Supported Versions
+## Data and credentials
 
-We release patches and security updates for the current major version of the Sprout Recipe App.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.0.x   | :white_check_mark: |
-| < 1.0   | :x:                |
-
----
-
-## Security Architecture & Design Principles
-
-Sprout is engineered with a strict **Defense in Depth** approach:
-
-1. **Zero Client-Side Secrets**:
-   - AI service API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`) are **never bundled in client binaries** or exposed to client-side reverse engineering.
-   - All AI inference (vision scanning, nutrition breakdown, recipe translation, and culinary substitutions) is routed through secure **Supabase Edge Functions** (`supabase/functions/sprout-ai`), where keys reside safely as server-side environment secrets.
-
-2. **Row-Level Security (RLS)**:
-   - All database tables in Supabase enforce granular RLS policies.
-   - Client requests use public, publishable anonymous keys (`sb_publishable_...`) that only permit access to authorized rows and public recipe records.
-
-3. **Secure Local Storage**:
-   - Sensitive user preferences and cached tokens are encrypted on-device via `flutter_secure_storage` (Android Keystore / iOS Keychain).
-
-4. **Input Sanitization & AI Prompt Hardening**:
-   - System prompts in edge functions enforce strict JSON schema output parsing to prevent prompt injection and malformed model hallucination payloads.
-
----
+- The default build keeps the recipe catalog, pantry, saved recipes and cooking history on the device. Recipe photos load from ImageKit. Barcode searches use Open Food Facts.
+- Shared scans send photos to Gemini through the Vercel backend. Shared translations send recipe text. The server verifies signed Android requests and uses a server-side Gemini key. See [backend verification](backend/README.md) for limits and deployment notes.
+- Personal mode stores a user-provided key in device secure storage and sends it directly to Google. Removing it in Profile clears the local key. Revoke a compromised key in Google AI Studio.
+- Avoid sensitive data in scans and recipes. Keep signing files, API secrets and private environment files out of Git and public build artifacts. Treat any secret committed to a public branch as exposed and rotate it.
+- Follow the [APK release guide](docs/RELEASE.md) to check the production signing certificate and file checksum.
 
 ## Reporting a Vulnerability
 
