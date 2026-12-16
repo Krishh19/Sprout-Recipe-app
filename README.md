@@ -27,7 +27,7 @@ Sprout is a Flutter cooking app with **4,225 recipes bundled on the device**. Ad
 ## What you can do
 
 - **Find a meal.** Enter ingredients, review a grocery photo with Gemini or scan a packaged food barcode. Filter by cuisine, time and diet.
-- **Cook step by step.** Scale portions, check off ingredients, follow English or Hindi instructions and run multiple timers. Voice controls depend on device support.
+- **Cook step by step.** Scale portions, check off ingredients, follow English or Hindi instructions and run multiple timers.
 - **Plan the week.** Save recipes to collections, schedule meals and send missing ingredients to the shopping list.
 - **Track your cooking.** Review your cooking history, adjust a daily calorie goal and see estimated nutrition for logged portions.
 - **Use Android shortcuts.** Add Quick Cook and Shopping List widgets, enable reminders and follow active timers from notifications.
